@@ -27,9 +27,9 @@ function requestError(error, fallback) {
 const processingStages = {
   UPLOADING: ["Uploading", "active"],
   QUEUED: ["Queued", "active"],
-  OCR: ["Extracting text (OCR)", "active"],
-  INDEXING: ["Indexing text", "active"],
-  SUMMARIZING: ["Generating summary", "active"],
+  OCR: ["OCR", "active"],
+  INDEXING: ["Indexing", "active"],
+  SUMMARIZING: ["Summary", "active"],
   READY: ["Ready", "ready"],
   OCR_FAILED: ["OCR failed", "failed"],
   INDEX_FAILED: ["Indexing failed", "failed"],
@@ -239,6 +239,11 @@ function startDashboard() {
   let draggedDocument = null;
   let moving = false;
   const unassignedFolder = { id: null, name: "Unassigned" };
+  let projectsLoaded = false;
+
+  function destinations() {
+    return [unassignedFolder, ...projects];
+  }
 
   function selectView(next) {
     view = next;
@@ -447,6 +452,7 @@ function startDashboard() {
       ]);
       if (version !== loadVersion) return;
       projects = fetchedProjects;
+      projectsLoaded = true;
       renderLibrary(allRecords, records);
       return true;
     } catch (error) {
@@ -465,8 +471,7 @@ function startDashboard() {
     document.querySelector("#move-source").textContent = folderName(record);
     options.replaceChildren();
     showMessage(moveStatus, "");
-    for (const folder of [unassignedFolder, ...projects]) {
-      if (folder.id === record.projectId) continue;
+    for (const folder of destinations()) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "folder-link";
@@ -474,6 +479,13 @@ function startDashboard() {
       label.className = "folder-name";
       label.textContent = folder.name;
       button.append(projectIcon(folder.id), label);
+      if (folder.id === (record.projectId ?? null)) {
+        button.disabled = true;
+        const current = document.createElement("span");
+        current.className = "muted";
+        current.textContent = "Current";
+        button.append(current);
+      }
       button.addEventListener("click", () => moveDocument(record, folder));
       options.append(button);
     }
@@ -493,7 +505,8 @@ function startDashboard() {
       } else {
         await api("/projects/" + folder.id + "/documents/" + record.id, { method: "PUT" });
       }
-      await loadLibrary();
+      const loaded = await loadLibrary();
+      if (loaded) showMessage(libraryStatus, "Moved to " + folder.name + ".", "success");
       if (fromDialog) {
         moveDialog.close();
         document.querySelector("#library-title").focus({ preventScroll: true });
@@ -520,14 +533,14 @@ function startDashboard() {
 
   const uploadResults = document.querySelector("#upload-results");
   const closeUpload = uploadDialog.querySelector("[data-close]");
-  let uploadProjectId;
+  const uploadDestination = document.querySelector("#upload-destination");
 
-  function openUpload() {
-    uploadProjectId = view === "all" || view === "unassigned" ? null : view;
-    const project = projects.find(item => String(item.id) === uploadProjectId);
-    const destination = project?.name ?? (uploadProjectId ? "Project #" + uploadProjectId : "Unassigned");
-    document.querySelector("#upload-destination").textContent = "Destination: " + destination;
+  async function openUpload() {
+    if (!projectsLoaded && !await loadLibrary()) return;
+    if (uploadDialog.open) return;
     uploadForm.reset();
+    uploadDestination.replaceChildren(...destinations().map(folder => new Option(folder.name, folder.id ?? "")));
+    uploadDestination.value = projects.some(project => String(project.id) === view) ? view : "";
     updateFilePicker();
     uploadDialog.showModal();
   }
@@ -539,6 +552,7 @@ function startDashboard() {
       const row = document.createElement("li");
       const name = document.createElement("span");
       name.textContent = file.name;
+      name.title = file.name;
       const status = document.createElement("span");
       status.className = "muted";
       status.textContent = "Selected";
@@ -610,7 +624,10 @@ function startDashboard() {
     if (uploadButton.disabled) return;
     const files = Array.from(pdfInput.files);
     if (!files.length) return;
+    const projectId = uploadDestination.value;
+    const destinationName = uploadDestination.selectedOptions[0].text;
     let uploaded = 0;
+    uploadDestination.disabled = true;
     uploadButton.disabled = true;
     pdfInput.disabled = true;
     closeUpload.disabled = true;
@@ -628,7 +645,7 @@ function startDashboard() {
           }
           const data = new FormData();
           data.append("file", file);
-          if (uploadProjectId !== null) data.append("projectId", uploadProjectId);
+          if (projectId) data.append("projectId", projectId);
           await api("/documents", { method: "POST", body: data });
           status.className = "upload-success";
           status.textContent = "Uploaded";
@@ -642,16 +659,25 @@ function startDashboard() {
           status.textContent = requestError(error, message);
         }
       }
-      showMessage(uploadStatus, `${uploaded} of ${files.length} uploaded.`, uploaded === files.length ? "success" : "error");
-      if (uploaded) await loadLibrary();
     } finally {
       uploadDialog.removeAttribute("data-busy");
       pdfInput.value = "";
       pdfInput.disabled = false;
+      uploadDestination.disabled = false;
       closeUpload.disabled = false;
       closeUpload.textContent = "Done";
       document.querySelector("#choose-pdf-label").textContent = "Choose more PDFs";
+    }
+    const complete = uploaded === files.length;
+    if (complete) {
+      uploadDialog.close();
+    } else {
+      showMessage(uploadStatus, `${uploaded} of ${files.length} uploaded.`, "error");
       closeUpload.focus();
+    }
+    if (uploaded && await loadLibrary() && complete) {
+      const noun = uploaded === 1 ? "PDF" : "PDFs";
+      showMessage(libraryStatus, `${uploaded} ${noun} uploaded to ${destinationName}.`, "success");
     }
   });
 

@@ -376,7 +376,7 @@ dialog::backdrop { background: #152c2269; }
 dialog form { display: grid; gap: 8px; }
 dialog h2 { margin-bottom: 8px; }
 dialog label { font-size: 14px; font-weight: 650; }
-dialog input, dialog textarea, .account-panel input {
+dialog input, dialog select, dialog textarea, .account-panel input {
   width: 100%;
   min-width: 0;
   padding: 9px 10px;
@@ -406,16 +406,21 @@ dialog[data-busy] [data-close] { opacity: .5; cursor: default; }
   max-height: 32vh;
   overflow-y: auto;
 }
+#upload-destination { font: inherit; color: var(--ink); background: var(--surface); }
+#upload-form { grid-template-columns: minmax(0, 1fr); }
 #upload-results li {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   padding: .4rem 0;
   gap: 1rem;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-#upload-results li span:last-child { text-align: right; }
+#upload-results li span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#upload-results li span:last-child { text-align: right; white-space: nowrap; }
+#upload-results li:has(.upload-error) { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+#upload-results li span.upload-error:last-child { text-align: left; white-space: normal; }
 
 .file-picker label { cursor: pointer; }
 .file-picker input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 3px; }

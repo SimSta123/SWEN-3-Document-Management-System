@@ -73,7 +73,8 @@
   <dialog id="upload-dialog" aria-labelledby="upload-title">
     <form id="upload-form">
       <h2 id="upload-title">Upload PDFs</h2>
-      <p class="muted" id="upload-destination"></p>
+      <label for="upload-destination">Destination</label>
+      <select id="upload-destination"></select>
       <div class="file-picker">
         <input id="pdf-file" class="visually-hidden" type="file" name="file" accept=".pdf,application/pdf" aria-describedby="pdf-name" multiple required>
         <label for="pdf-file" class="button secondary">

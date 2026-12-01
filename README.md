@@ -104,7 +104,7 @@ Each new project and document belongs to a numeric account ID. The course demo s
 
 ### Upload a PDF
 
-Select one or more PDFs in the upload dialog. Uploading from a project saves each file directly in that project. Uploading from All documents or Unassigned saves it in Unassigned. The dialog shows the outcome for each file, and successful uploads stay available if another file fails. For API uploads, send one multipart request per PDF with a `file` field and an optional `projectId` for a project owned by the signed-in account. The API also accepts an optional `title`; otherwise it uses the filename.
+Select one or more PDFs in the upload dialog. The destination defaults to the open project or to Unassigned in the library root. Choose another project or Unassigned before uploading. Successful batches close automatically. If a file fails, the dialog keeps its per-file results visible and successful uploads stay available. For API uploads, send one multipart request per PDF with a `file` field and an optional `projectId` for a project owned by the signed-in account. The API also accepts an optional `title`; otherwise it uses the filename.
 
 ```sh
 curl --fail-with-body -b cookies.txt -H "X-CSRF-TOKEN: $CSRF_TOKEN" -F "file=@/path/to/notes.pdf;type=application/pdf" -F "title=Course notes" http://localhost/api/documents
