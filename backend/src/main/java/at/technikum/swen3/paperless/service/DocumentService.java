@@ -9,7 +9,7 @@ import java.util.List;
 
 public interface DocumentService {
     Document createDocument(String title);
-    Document createActualDocument(MultipartFile multipartFile, String title) throws IOException;
+    Document createActualDocument(MultipartFile multipartFile, String title, Long projectId) throws IOException;
     List<Document> listAllDocuments();
     Document getDocument(Long documentId);
     DocumentPdf getPdf(Long documentId) throws IOException;

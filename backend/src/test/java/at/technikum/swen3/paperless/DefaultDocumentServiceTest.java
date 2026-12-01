@@ -2,6 +2,7 @@ package at.technikum.swen3.paperless;
 
 import at.technikum.swen3.paperless.model.DocumentEntity;
 import at.technikum.swen3.paperless.repository.DocumentRepository;
+import at.technikum.swen3.paperless.repository.ProjectRepository;
 import at.technikum.swen3.paperless.service.DefaultDocumentService;
 import at.technikum.swen3.paperless.service.ElasticsearchClient;
 import at.technikum.swen3.paperless.service.mapping.ProjectMapper;
@@ -53,7 +54,7 @@ class DefaultDocumentServiceTest extends AccountServiceTestSupport {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultDocumentService(documents, mapper, logger, publisher, store, elasticsearchClient);
+        service = new DefaultDocumentService(documents, mock(ProjectRepository.class), mapper, logger, publisher, store, elasticsearchClient);
     }
     @Test
     void createDocumentTrimsTitle() {

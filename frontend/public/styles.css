@@ -399,6 +399,24 @@ dialog[data-busy] [data-close] { opacity: .5; cursor: default; }
   background: #f4f7f6;
 }
 
+#upload-results {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 32vh;
+  overflow-y: auto;
+}
+#upload-results li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: .4rem 0;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+#upload-results li span:last-child { text-align: right; }
+
 .file-picker label { cursor: pointer; }
 .file-picker input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 3px; }
 .file-picker input:disabled + label { cursor: default; opacity: .57; }

@@ -18,7 +18,7 @@
     </form>
     <button id="open-upload" class="button primary" type="button">
       <svg class="icon" aria-hidden="true"><use href="/icons.svg#upload"/></svg>
-      Upload PDF
+      Upload PDFs
     </button>
     <button class="button quiet" type="button" id="logout">Sign out</button>
   </header>
@@ -64,7 +64,7 @@
         <p id="empty-text"></p>
         <button id="empty-upload" class="button secondary" type="button" hidden>
           <svg class="icon" aria-hidden="true"><use href="/icons.svg#upload"/></svg>
-          Upload PDF
+          Upload PDFs
         </button>
       </div>
     </main>
@@ -72,15 +72,17 @@
 
   <dialog id="upload-dialog" aria-labelledby="upload-title">
     <form id="upload-form">
-      <h2 id="upload-title">Upload PDF</h2>
+      <h2 id="upload-title">Upload PDFs</h2>
+      <p class="muted" id="upload-destination"></p>
       <div class="file-picker">
-        <input id="pdf-file" class="visually-hidden" type="file" name="file" accept=".pdf,application/pdf" aria-describedby="pdf-name" required>
+        <input id="pdf-file" class="visually-hidden" type="file" name="file" accept=".pdf,application/pdf" aria-describedby="pdf-name" multiple required>
         <label for="pdf-file" class="button secondary">
           <svg class="icon" aria-hidden="true"><use href="/icons.svg#pdf"/></svg>
-          <span id="choose-pdf-label">Choose PDF</span>
+          <span id="choose-pdf-label">Choose PDFs</span>
         </label>
-        <p id="pdf-name" class="muted" aria-live="polite">PDF up to 10 MB</p>
+        <p id="pdf-name" class="muted" aria-live="polite">Up to 10 MiB per PDF</p>
       </div>
+      <ul id="upload-results" aria-label="Selected PDFs" hidden></ul>
       <p id="upload-status" class="message" role="status" hidden></p>
       <div class="dialog-actions">
         <button class="button quiet" type="button" data-close>Cancel</button>

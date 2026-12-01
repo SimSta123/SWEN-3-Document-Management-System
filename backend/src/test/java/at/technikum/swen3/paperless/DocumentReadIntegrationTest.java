@@ -220,6 +220,10 @@ class DocumentReadIntegrationTest {
     }
 
     private HttpResponse<String> upload(byte[] file, String title) throws Exception {
+        return upload(file, title, null);
+    }
+
+    private HttpResponse<String> upload(byte[] file, String title, Long projectId) throws Exception {
         String boundary = "swen3-upload-test-boundary";
         var body = new ByteArrayOutputStream();
         if (file != null) {
@@ -227,6 +231,10 @@ class DocumentReadIntegrationTest {
                     + "\r\nContent-Type: application/pdf\r\n\r\n").getBytes(StandardCharsets.UTF_8));
             body.writeBytes(file);
             body.writeBytes("\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        if (projectId != null) {
+            body.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"projectId\"\r\n\r\n"
+                    + projectId + "\r\n").getBytes(StandardCharsets.UTF_8));
         }
         if (title != null) {
             body.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\n"
@@ -335,6 +343,29 @@ class DocumentReadIntegrationTest {
         csrf = "invalid";
         assertThat(request("DELETE", "/documents/" + ownDocument, null).statusCode()).isEqualTo(403);
         assertThat(documents.count()).isEqualTo(2);
+    }
+
+    @Test
+    void projectUploadsAreImmediatelyAssignedAndIndependent() throws Exception {
+        var project = service.createProject("Course", "");
+        assertThat(upload(PDF_HEADER, "First", project.id()).body()).contains("\"projectId\":" + project.id());
+        assertThat(upload(new byte[0], "Invalid", project.id()).statusCode()).isEqualTo(400);
+        assertThat(upload(PDF_HEADER, "Second", project.id()).statusCode()).isEqualTo(201);
+        assertThat(upload(PDF_HEADER, "Loose", null).body()).contains("\"projectId\":null");
+        assertThat(request("GET", "/projects/" + project.id() + "/documents", null).body())
+                .contains("First", "Second").doesNotContain("Invalid", "Loose");
+        assertThat(request("GET", "/documents", null).body()).contains("First", "Second", "Loose");
+    }
+
+    @Test
+    void rejectsAnotherAccountsUploadDestinationBeforeStoringAnything() throws Exception {
+        var project = service.createProject("Private", "");
+        registerAndLogin("another");
+        assertThat(upload(PDF_HEADER, "Foreign", project.id()).statusCode()).isEqualTo(404);
+        assertThat(upload(PDF_HEADER, "Missing", Long.MAX_VALUE).statusCode()).isEqualTo(404);
+        assertThat(documents.count()).isZero();
+        verify(s3, never()).putObject(any(software.amazon.awssdk.services.s3.model.PutObjectRequest.class),
+                any(java.nio.file.Path.class));
     }
 
     private static final byte[] PDF_HEADER = "%PDF-1.4\n".getBytes(StandardCharsets.US_ASCII);

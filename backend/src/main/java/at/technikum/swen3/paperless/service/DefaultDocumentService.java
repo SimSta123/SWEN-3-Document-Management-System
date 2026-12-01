@@ -3,6 +3,8 @@ package at.technikum.swen3.paperless.service;
 import static at.technikum.swen3.paperless.auth.LibraryUser.currentId;
 
 import at.technikum.swen3.paperless.model.DocumentEntity;
+import at.technikum.swen3.paperless.model.ProjectEntity;
+import at.technikum.swen3.paperless.repository.ProjectRepository;
 import at.technikum.swen3.paperless.rabbitMQ.DocumentEventPublisher;
 import at.technikum.swen3.paperless.repository.DocumentRepository;
 import at.technikum.swen3.paperless.service.exception.InvalidInputException;
@@ -27,12 +29,16 @@ import java.util.stream.Collectors;
 public class DefaultDocumentService implements DocumentService {
     private final Logger logger;
     private final DocumentRepository documents;
+    private final ProjectRepository projects;
     private final ProjectMapper mapper;
     private final DocumentEventPublisher eventPublisher;
     private final DocumentStorage storeDocument;
     private final ElasticsearchClient elasticsearchClient;
 
-    public DefaultDocumentService(DocumentRepository documents, ProjectMapper mapper, Logger logger, DocumentEventPublisher eventPublisher, DocumentStorage storeDocument, ElasticsearchClient elasticsearchClient) {
+    public DefaultDocumentService(DocumentRepository documents, ProjectRepository projects, ProjectMapper mapper,
+                                  Logger logger, DocumentEventPublisher eventPublisher, DocumentStorage storeDocument,
+                                  ElasticsearchClient elasticsearchClient) {
+        this.projects = projects;
         this.documents = documents;
         this.logger = logger;
         this.eventPublisher = eventPublisher;
@@ -67,7 +73,7 @@ public class DefaultDocumentService implements DocumentService {
 
     @Override
     @Transactional
-    public Document createActualDocument(MultipartFile multipartFile, String title) throws IOException {
+    public Document createActualDocument(MultipartFile multipartFile, String title, Long projectId) throws IOException {
         if (multipartFile == null) {
             logger.debug("Creating document failed, cause: empty title");
             throw new InvalidInputException("Document title must not be blank");
@@ -86,11 +92,18 @@ public class DefaultDocumentService implements DocumentService {
             throw new InvalidInputException("Document title must not exceed 255 characters");
         }
 
-        String key = storeDocument.upload(multipartFile);
+        long ownerId = currentId();
+        ProjectEntity project = null;
+        if (projectId != null) {
+            project = projects.findOwnedForUpdate(projectId, ownerId)
+                    .orElseThrow(() -> new NotFoundException("Project not found"));
+        }
 
-        DocumentEntity newDocument = documents.save(
-                new DocumentEntity(currentId(), cleanTitle, key, multipartFile.getOriginalFilename(), "application/pdf", multipartFile.getSize())
-        );
+        String key = storeDocument.upload(multipartFile);
+        var document = new DocumentEntity(ownerId, cleanTitle, key, multipartFile.getOriginalFilename(),
+                "application/pdf", multipartFile.getSize());
+        document.assignTo(project);
+        DocumentEntity newDocument = documents.save(document);
 
         eventPublisher.publishDocumentCreatedWKey(newDocument.getId(), key);
 

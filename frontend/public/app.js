@@ -367,9 +367,9 @@ function startDashboard() {
     renderFiles(visible);
     document.querySelector("#document-list").hidden = !visible.length;
     document.querySelector("#empty-view").hidden = Boolean(visible.length);
-    document.querySelector("#empty-upload").hidden = Boolean(term || selected);
+    document.querySelector("#empty-upload").hidden = Boolean(term);
     document.querySelector("#empty-text").textContent = term ? "No documents match this search."
-      : selected ? "This project is empty. Move a document here from the library."
+      : selected ? "This project is empty. Upload a PDF or move one here from the library."
       : "No documents here yet.";
   }
 
@@ -456,23 +456,41 @@ function startDashboard() {
     });
   }
 
+  const uploadResults = document.querySelector("#upload-results");
+  const closeUpload = uploadDialog.querySelector("[data-close]");
+  let uploadProjectId;
+
   function openUpload() {
-    showMessage(uploadStatus, "");
+    uploadProjectId = view === "all" || view === "unassigned" ? null : view;
+    const project = projects.find(item => String(item.id) === uploadProjectId);
+    const destination = project?.name ?? (uploadProjectId ? "Project #" + uploadProjectId : "Unassigned");
+    document.querySelector("#upload-destination").textContent = "Destination: " + destination;
+    uploadForm.reset();
+    updateFilePicker();
     uploadDialog.showModal();
   }
 
   function updateFilePicker() {
-    const file = pdfInput.files[0];
-    document.querySelector("#pdf-name").textContent = file?.name ?? "PDF up to 10 MB";
-    document.querySelector("#choose-pdf-label").textContent = file ? "Change PDF" : "Choose PDF";
-    uploadButton.disabled = !file;
+    const files = Array.from(pdfInput.files);
+    uploadResults.replaceChildren();
+    for (const file of files) {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = file.name;
+      const status = document.createElement("span");
+      status.className = "muted";
+      status.textContent = "Selected";
+      row.append(name, status);
+      uploadResults.append(row);
+    }
+    uploadResults.hidden = !files.length;
+    uploadButton.disabled = !files.length;
+    closeUpload.textContent = "Cancel";
+    document.querySelector("#choose-pdf-label").textContent = files.length ? "Change selection" : "Choose PDFs";
+    showMessage(uploadStatus, "");
   }
 
   pdfInput.addEventListener("change", updateFilePicker);
-  uploadDialog.addEventListener("close", () => {
-    uploadForm.reset();
-    updateFilePicker();
-  });
   document.querySelector("#open-upload").addEventListener("click", openUpload);
   document.querySelector("#empty-upload").addEventListener("click", openUpload);
   document.querySelector("#open-project").addEventListener("click", () => {
@@ -528,29 +546,47 @@ function startDashboard() {
   uploadForm.addEventListener("submit", async event => {
     event.preventDefault();
     if (uploadButton.disabled) return;
-    const file = pdfInput.files[0];
-    if (!file) return;
-
-    const data = new FormData();
-    data.append("file", file);
+    const files = Array.from(pdfInput.files);
+    if (!files.length) return;
+    let uploaded = 0;
     uploadButton.disabled = true;
     pdfInput.disabled = true;
-    uploadDialog.toggleAttribute("data-busy", true);
-    showMessage(uploadStatus, "Uploading PDF.");
+    closeUpload.disabled = true;
+    uploadDialog.setAttribute("data-busy", "");
     try {
-      await api("/documents", { method: "POST", body: data });
-      uploadDialog.close();
-      selectView("unassigned");
-      if (await loadLibrary()) showMessage(libraryStatus, "PDF uploaded to Unassigned.", "success");
-    } catch (error) {
-      const message = error.status === 400 || error.status === 413
-        ? "Select a valid PDF up to 10 MB."
-        : "Could not confirm the upload. Refresh the library before retrying.";
-      showMessage(uploadStatus, requestError(error, message), "error");
+      for (const [index, file] of files.entries()) {
+        const status = uploadResults.children[index].lastElementChild;
+        showMessage(uploadStatus, `Uploading ${index + 1} of ${files.length}.`);
+        status.textContent = "Uploading…";
+        try {
+          if (!file.size || file.size > 10 * 1024 * 1024) {
+            status.textContent = file.size ? "Too large (10 MiB limit)" : "Empty file";
+            continue;
+          }
+          const data = new FormData();
+          data.append("file", file);
+          if (uploadProjectId !== null) data.append("projectId", uploadProjectId);
+          await api("/documents", { method: "POST", body: data });
+          status.textContent = "Uploaded";
+          uploaded++;
+        } catch (error) {
+          if (error.status === 401) return;
+          const message = error.status === 400 || error.status === 413 ? "Invalid PDF or exceeds the size limit"
+            : error.status === 404 ? "Project unavailable"
+            : "Upload unconfirmed. Check the library before retrying.";
+          status.textContent = requestError(error, message);
+        }
+      }
+      showMessage(uploadStatus, `${uploaded} of ${files.length} uploaded.`, uploaded === files.length ? "success" : "error");
+      if (uploaded) await loadLibrary();
     } finally {
       uploadDialog.removeAttribute("data-busy");
+      pdfInput.value = "";
       pdfInput.disabled = false;
-      updateFilePicker();
+      closeUpload.disabled = false;
+      closeUpload.textContent = "Done";
+      document.querySelector("#choose-pdf-label").textContent = "Choose more PDFs";
+      closeUpload.focus();
     }
   });
 

@@ -46,7 +46,8 @@ public class DocumentController {
     @PostMapping(value = "/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Document uploadDocument(@RequestPart("file") MultipartFile file,
-            @RequestParam(required = false) String title, HttpServletRequest httpRequest) throws IOException {
+            @RequestParam(required = false) String title, @RequestParam(required = false) Long projectId,
+            HttpServletRequest httpRequest) throws IOException {
         if (file.isEmpty()) {
             throw new InvalidInputException("PDF file must not be empty");
         }
@@ -63,7 +64,7 @@ public class DocumentController {
         filename = filename.replace('\\', '/');
         filename = filename.substring(filename.lastIndexOf('/') + 1);
         httpRequest.setAttribute("logMessage", "Requesting to create document from PDF upload");
-        return service.createActualDocument(file, title == null ? filename : title);
+        return service.createActualDocument(file, title == null ? filename : title, projectId);
     }
 
 

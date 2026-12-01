@@ -45,7 +45,7 @@ class ApiExceptionHandlerTest extends AccountServiceTestSupport {
         Logger logger = mock(Logger.class);
         var service = new DefaultProjectService(mock(ProjectRepository.class), documents, mock(ProjectMapper.class), logger, publisher);
         var summService = new DefaultProjectSummaryService(mock(ProjectRepository.class), documents, mock(ProjectSummaryRequestPublisher.class));
-        var docService =  new DefaultDocumentService(documents, mock(ProjectMapper.class), logger, publisher, mock(DocumentStorage.class), mock(ElasticsearchClient.class));
+        var docService =  new DefaultDocumentService(documents, mock(ProjectRepository.class), mock(ProjectMapper.class), logger, publisher, mock(DocumentStorage.class), mock(ElasticsearchClient.class));
         mvc = MockMvcBuilders.standaloneSetup(new ProjectController(service, summService),
                         new DocumentController(docService))
                 .setControllerAdvice(new ApiExceptionHandler(logger))
