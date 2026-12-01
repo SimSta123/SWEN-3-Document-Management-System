@@ -6,7 +6,7 @@ Yann Polini and Simon Stangelberger
 
 [Repository](https://github.com/SimSta123/SWEN-3-Document-Management-System) · [Kanban board](https://github.com/users/YannPolini/projects/4) · [Milestones](https://github.com/SimSta123/SWEN-3-Document-Management-System/milestones)
 
-Paperless is our document management system for SWEN3. We upload PDFs, organise them into projects and search their contents. The app reads each PDF with OCR and automatically generates an AI summary. We can also generate one summary for an entire project.
+Paperless is our document management system for SWEN3. Each account has its own PDF library. We can upload several PDFs at once, organise them into projects and subprojects, and search their contents. The app reads each PDF with OCR and generates an AI summary. We can also request a summary for a project.
 
 ## Run the project
 
@@ -20,14 +20,14 @@ You need Docker Desktop with Linux containers enabled.
    docker compose up --build --detach --wait
    ```
 
-4. Open [localhost](http://localhost/) for the website.
+4. Open [localhost](http://localhost/) and create an account or sign in.
 
 The first build takes a while because it downloads the images and builds the Java applications. The `kibana-setup` container should finish and exit successfully. It only sets up Kibana's service account; the other services keep running.
 
 | Service | Default address | Login |
 | --- | --- | --- |
-| Website | http://localhost/ | None |
-| Backend API | http://localhost:8081 | None |
+| Website | http://localhost/ | Paperless account |
+| Backend API | http://localhost:8081 | Paperless session cookie for library requests |
 | RabbitMQ management | http://localhost:15672 | `paperless` / `RABBITMQ_PASSWORD` |
 | RustFS console | http://localhost:9001 | RustFS access keys |
 | Elasticsearch | http://localhost:9200 | `elastic` / `ELASTIC_PASSWORD` |
@@ -64,7 +64,7 @@ In the backend, controllers handle HTTP requests, services handle the logic and 
 
 ## Website and API
 
-The website opens the document library. New uploads land in **Unassigned**. Use the move button on a row or drag the document onto a folder in the sidebar. A document belongs to one project at a time.
+Uploads default to the project you have open, or to **Unassigned** from the library. You can change the destination before uploading. To move a document later, use the move button on its row or drag it onto a folder in the sidebar.
 
 Open a document to read its summary or click **Open PDF** to view and download the original in your browser. Open a project and click **Generate** or **Regenerate** to summarise its documents. The project icon opens the emoji picker. Your choice is stored in your browser.
 
@@ -82,7 +82,7 @@ The table below uses the backend paths. When calling through nginx, add `/api`, 
 | GET | `/projects/{projectId}/summary` | Read the project summary and its status |
 | DELETE | `/projects/{projectId}` | Delete a project and leave its documents unassigned |
 | POST | `/documents` | Create a record from JSON or upload a multipart PDF |
-| GET | `/documents` | List all documents |
+| GET | `/documents` | List the signed-in user's documents |
 | GET | `/documents?search=Hello` | Find documents whose OCR text matches the search |
 | GET | `/documents/{documentId}` | Read a document |
 | POST | `/documents/{documentId}/summary` | Generate a replacement summary from the saved OCR text |
@@ -165,8 +165,6 @@ Use `docker compose logs -f ocr-worker` for worker logs and the RabbitMQ managem
 
 ## Summary worker
 
-Each PDF is summarised automatically after OCR. Use the refresh button on the document page to check for the saved result. The website currently has no manual retry for a single document.
-
 A project summary is generated on request and uses the saved document summaries. If documents are still processing, the project waits for them. If there are no usable summaries, add a readable PDF and retry.
 
 The summary worker logs the start, result or failure category with the document ID. Failed document jobs go to `document.genai.requested.failed`, and the worker can continue with the next document.
@@ -210,7 +208,7 @@ Use a disposable test stack. These scripts create test data and read failed mess
 
 The checks support `RABBITMQ_MANAGEMENT_URL`, `ELASTICSEARCH_URL`, `ELASTICSEARCH_INDEX`, `KIBANA_URL` and `LOGSTASH_URL` for other addresses. They also accept `ELASTICSEARCH_PASSWORD` in place of `ELASTIC_PASSWORD`. The worker checks use the configured queue names. The Elasticsearch checks wait through temporary 404/503 responses while the first index shards start, then fail if the data does not appear in time.
 
-For a quick Sprint 5 check, upload a readable PDF and open its detail page. Wait for OCR and refresh the page to see the saved summary. Search for a word from the PDF and use **Open PDF** to check the original. Then move it into a project and click **Generate** on the project page.
+For a quick check, open a project and upload a PDF containing “Hello World”. When it shows **Ready**, search for `Helo` and open the result. Click **Regenerate** to request a fresh document summary. Back on the project page, click **Generate** to summarise the PDFs filed there.
 
 ## Code and references
 
