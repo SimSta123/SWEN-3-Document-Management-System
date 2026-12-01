@@ -68,7 +68,7 @@ The website opens the document library. New uploads land in **Unassigned**. Use 
 
 Open a document to read its summary or click **Open PDF** to view and download the original in your browser. Open a project and click **Generate** or **Regenerate** to summarise its documents. The project icon opens the emoji picker. Your choice is stored in your browser.
 
-Search looks through the OCR text in Elasticsearch and shows the matching documents. A new upload becomes searchable after the worker finishes processing it. Deleting a project leaves its documents unassigned. Deleting a document removes its database record, PDF and search entry. Queued or running OCR jobs cannot bring a successfully deleted document back.
+Search looks through the OCR text of your own documents. Elasticsearch tolerates small spelling mistakes, so both `Hello` and `Helo` can find a PDF containing “Hello World”. A new upload becomes searchable after the indexing worker processes it. Deleting a project leaves its documents unassigned. Deleting a document removes its database record, PDF and search entry. Queued or running OCR jobs cannot bring a successfully deleted document back.
 
 The table below uses the backend paths. When calling through nginx, add `/api`, for example `/api/documents`.
 
@@ -194,7 +194,7 @@ The OCR tests cover a two-page image-only PDF, message validation, Elasticsearch
 | Script | What it checks |
 | --- | --- |
 | `python scripts/check-ocr-worker.py` | Message logs, acknowledgements and failed-message routing |
-| `python scripts/check-ocr-flow.py` | PDF upload, RustFS retrieval, OCR, Elasticsearch search, repeated delivery and invalid results |
+| `python scripts/check-ocr-flow.py` | PDF upload, RustFS retrieval, OCR, exact and fuzzy search across two private libraries, repeated delivery and invalid results |
 | `python scripts/check-elk.py` | Kibana availability and a Logstash event arriving in Elasticsearch |
 | `python scripts/check-deletion-flow.py` | Deletion from all three stores, queued jobs, redelivery and OCR finishing after deletion |
 

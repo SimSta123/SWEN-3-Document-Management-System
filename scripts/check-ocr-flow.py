@@ -84,16 +84,26 @@ def hello_pdf():
     return bytes(pdf)
 
 
+def upload_hello_pdf(session):
+    boundary = "ocr-check-" + uuid.uuid4().hex
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="HelloWorld.pdf"\r\n'
+            'Content-Type: application/pdf\r\n\r\n').encode() + hello_pdf() + f"\r\n--{boundary}--\r\n".encode()
+    request = urllib.request.Request(api_url + "/documents", data=body, headers={
+        "Content-Type": "multipart/form-data; boundary=" + boundary,
+    })
+    with session.open(request, timeout=30) as response:
+        assert response.status == 201, response.status
+        return json.load(response)
+
+
+def search_ids(session, term):
+    query = urllib.parse.urlencode({"search": term})
+    with session.open(urllib.request.Request(api_url + "/documents?" + query)) as response:
+        return [record["id"] for record in json.load(response)]
+
+
 library = LibrarySession(api_url)
-boundary = "ocr-check-" + uuid.uuid4().hex
-body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="HelloWorld.pdf"\r\n'
-        'Content-Type: application/pdf\r\n\r\n').encode() + hello_pdf() + f"\r\n--{boundary}--\r\n".encode()
-request = urllib.request.Request(api_url + "/documents", data=body, headers={
-    "Content-Type": "multipart/form-data; boundary=" + boundary,
-})
-with library.open(request, timeout=30) as response:
-    assert response.status == 201, response.status
-    document = json.load(response)
+document = upload_hello_pdf(library)
 
 document_path = "/" + index + "/_doc/" + str(document["id"])
 
@@ -113,12 +123,17 @@ assert indexed["_source"]["documentId"] == document["id"], indexed
 assert "Hello World" in indexed["_source"]["text"], indexed
 
 
-def hello_search_finds_document():
-    result = elastic_request("/" + index + "/_search", {"query": {"match": {"text": "Hello"}}})
-    return any(hit["_id"] == str(document["id"]) for hit in result["hits"]["hits"])
+other_library = LibrarySession(api_url)
+other_document = upload_hello_pdf(other_library)
+libraries = [(library, document), (other_library, other_document)]
+for session, pdf in libraries:
+    wait_for(lambda: pdf["id"] in search_ids(session, "Hello"), "the PDF to appear in library search")
 
-
-wait_for(hello_search_finds_document, "Hello to find the uploaded document")
+# Both PDFs contain the same words. Each account should find only its own copy.
+for session, pdf in libraries:
+    for term, expected in [("Hello", [pdf["id"]]), ("Helo", [pdf["id"]]), ("mountain", [])]:
+        found = search_ids(session, term)
+        assert found == expected, f"Search for {term!r}: expected {expected}, got {found}"
 mapping = elastic_request("/" + index + "/_mapping")[index]["mappings"]["properties"]
 assert mapping["documentId"]["type"] == "long", mapping
 assert mapping["text"]["type"] == "text", mapping
@@ -147,4 +162,5 @@ def rejected_result_saved():
 
 
 wait_for(rejected_result_saved, "the rejected result in the failed queue")
-print(f"OCR/indexing flow passed: document {document['id']} is searchable for Hello, redelivery kept one entry, and an invalid result reached the failed queue.")
+print("OCR/indexing flow passed: exact and typo searches found only each account's PDF, an unrelated word had no hits, "
+      "redelivery kept one entry, and an invalid result reached the failed queue.")

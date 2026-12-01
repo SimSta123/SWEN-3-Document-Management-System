@@ -82,8 +82,9 @@ public class ElasticsearchClient {
         var json = JsonMapper.builder().build();
 
         var ownedDocuments = Map.of("ids", Map.of("values", ownedIds.stream().map(String::valueOf).toList()));
+        var textMatch = Map.of("match", Map.of("text", Map.of("query", term.strip(), "fuzziness", "AUTO")));
         var query = Map.of("bool", Map.of(
-                "must", Map.of("match", Map.of("text", term.strip())),
+                "must", textMatch,
                 "filter", ownedDocuments));
         String body = json.writeValueAsString(Map.of("size", 100, "_source", List.of("documentId"), "query", query));
 
