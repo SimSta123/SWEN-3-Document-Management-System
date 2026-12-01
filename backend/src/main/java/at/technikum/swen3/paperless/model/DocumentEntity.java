@@ -1,8 +1,13 @@
 package at.technikum.swen3.paperless.model;
 
+import org.hibernate.annotations.DynamicUpdate;
+import java.util.UUID;
+import java.util.Objects;
+
 import jakarta.persistence.*;
 import org.jspecify.annotations.Nullable;
 
+@DynamicUpdate
 @Entity
 @Table(name = "documents")
 public class DocumentEntity {
@@ -37,6 +42,15 @@ public class DocumentEntity {
 
     @Column(name = "summary_failed", nullable = false)
     private boolean summaryFailed;
+
+    @Column(name = "extraction_stage", nullable = false, length = 24)
+    private String extractionStage = "QUEUED";
+
+    @Column(name = "summary_request_id")
+    private UUID summaryRequestId;
+
+    @Column(name = "summary_pending", nullable = false)
+    private boolean summaryPending;
 
     protected DocumentEntity() {}
 
@@ -79,9 +93,42 @@ public class DocumentEntity {
         this.summaryFailed = false;
     }
 
-    public void markSummaryFailed() {
-        if (!hasSummary()) {
-            summaryFailed = true;
-        }
+    public String getProcessingStatus() {
+        if (objectKey == null) return null;
+        return switch (extractionStage) {
+            case "OCR_FAILED", "INDEX_FAILED", "NO_TEXT" -> extractionStage;
+            case "QUEUED", "OCR" -> extractionStage;
+            case "EXTRACTED" -> hasSummary() || summaryFailed ? "INDEXING" : "SUMMARIZING";
+            case "INDEXED" -> {
+                if (summaryFailed) yield "SUMMARY_FAILED";
+                yield hasSummary() && !summaryPending ? "READY" : "SUMMARIZING";
+            }
+            default -> "UNKNOWN";
+        };
+    }
+
+    public boolean isSummaryPending() { return summaryPending; }
+
+    public boolean isRegeneratable() {
+        return objectKey != null && !summaryPending && ("UNKNOWN".equals(extractionStage)
+                || ("INDEXED".equals(extractionStage) && (hasSummary() || summaryFailed)));
+    }
+
+    public UUID beginRegeneration() {
+        // Finding the saved OCR text also confirms indexing for pre-tracking PDFs.
+        extractionStage = "INDEXED";
+        summaryRequestId = UUID.randomUUID();
+        summaryPending = true;
+        summaryFailed = false;
+        return summaryRequestId;
+    }
+
+    public void applySummary(UUID requestId, String text) {
+        if (!Objects.equals(requestId, summaryRequestId)) return;
+        // A completed replacement and an existing first-run summary both survive redelivery.
+        if (requestId != null ? !summaryPending : hasSummary()) return;
+        summaryPending = false;
+        summaryFailed = text == null;
+        if (text != null) setSummary(text.strip());
     }
 }

@@ -41,12 +41,17 @@ public class IndexingListener {
         }
 
         try {
-            if (documents.whilePresent(result.documentId(), () -> indexer.index(result))) {
+            if (documents.indexWhilePresent(result.documentId(), !result.text().isBlank(), () -> indexer.index(result))) {
                 logger.info("Indexed OCR result: documentId={}, characters={}", result.documentId(), result.text().length());
             } else {
                 logger.info("Skipped indexing for deleted document: documentId={}", result.documentId());
             }
         } catch (IOException | RuntimeException exception) {
+            try {
+                documents.failIndex(result.documentId());
+            } catch (IOException statusError) {
+                exception.addSuppressed(statusError);
+            }
             logger.error("Indexing failed: documentId={}", result.documentId(), exception);
             throw new AmqpRejectAndDontRequeueException("Elasticsearch indexing failed", exception);
         }

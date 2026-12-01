@@ -38,22 +38,23 @@ public class SummaryListener {
         long documentId = result.documentId();
         logger.info("Document summary started: documentId={}", documentId);
         if (result.text().isBlank()) {
-            throw failDocument(documentId, "empty OCR text");
+            throw failDocument(result, "empty OCR text");
         }
 
         String summary;
         try {
             summary = summaryService.summarize(result.text());
         } catch (RuntimeException exception) {
-            throw failDocument(documentId, exception.getClass().getSimpleName());
+            throw failDocument(result, exception.getClass().getSimpleName());
         }
-        publisher.publish(new SummaryResult(documentId, summary, false));
+        publisher.publish(new SummaryResult(documentId, summary, false, result.requestId()));
         logger.info("Document summary succeeded: documentId={}", documentId);
     }
 
-    private AmqpRejectAndDontRequeueException failDocument(long documentId, String reason) {
+    private AmqpRejectAndDontRequeueException failDocument(OcrResult result, String reason) {
+        long documentId = result.documentId();
         logger.warn("Document summary failed: documentId={}, category={}", documentId, reason);
-        publisher.publish(new SummaryResult(documentId, null, true));
+        publisher.publish(new SummaryResult(documentId, null, true, result.requestId()));
         return new AmqpRejectAndDontRequeueException("Document summary failed for document " + documentId);
     }
 

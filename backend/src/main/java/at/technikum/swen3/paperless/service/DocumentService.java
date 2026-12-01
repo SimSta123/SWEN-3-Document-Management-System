@@ -1,5 +1,7 @@
 package at.technikum.swen3.paperless.service;
 
+import java.util.UUID;
+
 import at.technikum.swen3.paperless.service.model.Document;
 import at.technikum.swen3.paperless.service.model.DocumentPdf;
 import org.springframework.web.multipart.MultipartFile;
@@ -15,6 +17,6 @@ public interface DocumentService {
     DocumentPdf getPdf(Long documentId) throws IOException;
     void deleteDocument(Long documentId) throws IOException;
     List<Document> searchDocuments(String term) throws IOException;
-    void saveSummary(long documentId, String summary);
-    void markSummaryFailed(long documentId);
+    Document regenerateSummary(long documentId) throws IOException;
+    void applySummary(long documentId, UUID requestId, String summary);
 }

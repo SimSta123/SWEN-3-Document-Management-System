@@ -139,6 +139,7 @@ services:
   backend:
     build: ./backend
     environment:
+      GENAI_REQUEST_QUEUE: ${GENAI_REQUEST_QUEUE:-document.genai.requested}
       DB_URL: jdbc:postgresql://database:5432/paperless
       ELASTICSEARCH_URL: http://elasticsearch:9200
       ELASTICSEARCH_INDEX: ${ELASTICSEARCH_INDEX:-documents}

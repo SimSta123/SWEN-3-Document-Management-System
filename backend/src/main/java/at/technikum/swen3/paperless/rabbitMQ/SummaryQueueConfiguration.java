@@ -9,6 +9,11 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class SummaryQueueConfiguration {
     @Bean
+    public Queue documentSummaryRequestQueue(@Value("${paperless.summary.request-queue}") String name) {
+        return QueueBuilder.durable(name).deadLetterExchange("").deadLetterRoutingKey(name + ".failed").build();
+    }
+
+    @Bean
     //Result AI Summary for Documents
     public Queue summaryResultQueue(@Value("${paperless.summary.result-queue}") String name) {
         return QueueBuilder.durable(name).build();

@@ -43,11 +43,7 @@ public class SummaryResultListener {
             throw new AmqpRejectAndDontRequeueException("Expected either a document summary or a failure");
         }
 
-        if (failed) {
-            documentService.markSummaryFailed(result.documentId());
-        } else {
-            documentService.saveSummary(result.documentId(), result.summary());
-        }
+        documentService.applySummary(result.documentId(), result.requestId(), failed ? null : result.summary());
 
         documents.findProjectIdByDocumentId(result.documentId()).ifPresent(projectSummaries::tryQueue);
     }
@@ -77,6 +73,6 @@ public class SummaryResultListener {
         projectSummaries.applyResult(result);
     }
 
-    private record SummaryResult(long documentId, String summary, Boolean failed) {}
+    private record SummaryResult(long documentId, String summary, Boolean failed, UUID requestId) {}
     public record ProjectSummaryResult(long projectId, UUID requestId, String summary, String errorMessage) {}
 }

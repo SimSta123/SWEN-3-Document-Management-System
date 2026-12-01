@@ -43,8 +43,8 @@ class SummaryListenerTest {
                 .hasNoCause();
         listener.receiveText(ocrMessage(42, secondText));
 
-        verify(publisher).publish(new SummaryResult(41, null, true));
-        verify(publisher).publish(new SummaryResult(42, privateSummary, false));
+        verify(publisher).publish(new SummaryResult(41, null, true, null));
+        verify(publisher).publish(new SummaryResult(42, privateSummary, false, null));
         assertThat(output.getAll())
                 .contains("started: documentId=41", "failed: documentId=41", "succeeded: documentId=42")
                 .doesNotContain(firstText, secondText, privateSummary, fakeKey);
@@ -55,11 +55,20 @@ class SummaryListenerTest {
         assertThatThrownBy(() -> listener.receiveText(ocrMessage(41, "  ")))
                 .isInstanceOf(AmqpRejectAndDontRequeueException.class);
 
-        verify(publisher).publish(new SummaryResult(41, null, true));
+        verify(publisher).publish(new SummaryResult(41, null, true, null));
         verifyNoInteractions(service);
     }
 
+    @Test
+    void replacementUsesTheDocumentSummarizerAndEchoesItsRequestId() {
+        var requestId = java.util.UUID.randomUUID();
+        var request = new Message(json.writeValueAsBytes(new OcrResult(42, "Saved text", requestId)));
+        when(service.summarize("Saved text")).thenReturn("Replacement");
+        listener.receiveText(request);
+        verify(publisher).publish(new SummaryResult(42, "Replacement", false, requestId));
+    }
+
     private Message ocrMessage(long id, String text) {
-        return new Message(json.writeValueAsBytes(new OcrResult(id, text)));
+        return new Message(json.writeValueAsBytes(new OcrResult(id, text, null)));
     }
 }

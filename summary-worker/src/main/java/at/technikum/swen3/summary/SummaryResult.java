@@ -1,3 +1,5 @@
 package at.technikum.swen3.summary;
 
-public record SummaryResult(long documentId, String summary, boolean failed) {}
+import java.util.UUID;
+
+public record SummaryResult(long documentId, String summary, boolean failed, UUID requestId) {}

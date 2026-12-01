@@ -169,7 +169,7 @@ class DocumentReadIntegrationTest {
         var document = docService.createDocument("Project notes");
         var project = service.createProject("University", "");
         service.assignDocument(project.id(), document.id());
-        docService.saveSummary(document.id(), "A saved summary.");
+        docService.applySummary(document.id(), null, "A saved summary.");
         String path = "/documents/" + document.id() + "/project";
 
         assertThat(request("DELETE", path, null).statusCode()).isEqualTo(204);
@@ -197,7 +197,7 @@ class DocumentReadIntegrationTest {
         var project = service.createProject("Course", "");
         service.assignDocument(project.id(), document.id());
         String summary = "Notes from the course. ".repeat(12) + "Final remarks.";
-        docService.saveSummary(document.id(), summary);
+        docService.applySummary(document.id(), null, summary);
         var response = request("GET", "/documents/" + document.id(), null);
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).isEqualTo("{\"id\":" + document.id()
@@ -329,6 +329,8 @@ class DocumentReadIntegrationTest {
             assertThat(request("GET", endpoint, null).statusCode()).isEqualTo(404);
         }
         assertThat(request("POST", folder + "/summary", null).statusCode()).isEqualTo(404);
+        assertThat(request("POST", file + "/summary", null).statusCode()).isEqualTo(404);
+        verify(elasticsearch, never()).readOcrText(privateDocument.id());
         assertThat(request("DELETE", file + "/project", null).statusCode()).isEqualTo(404);
         assertThat(request("DELETE", file, null).statusCode()).isEqualTo(404);
         assertThat(request("DELETE", folder, null).statusCode()).isEqualTo(404);
@@ -366,6 +368,37 @@ class DocumentReadIntegrationTest {
         assertThat(documents.count()).isZero();
         verify(s3, never()).putObject(any(software.amazon.awssdk.services.s3.model.PutObjectRequest.class),
                 any(java.nio.file.Path.class));
+    }
+
+    @Test
+    void replacementUsesIndexedTextAndOnlyAcceptsThePendingRequest() throws Exception {
+        var uploaded = upload(PDF_HEADER, "Regenerate");
+        assertThat(uploaded.body()).contains("\"processingStatus\":\"QUEUED\"");
+        long id = documents.findAll().getFirst().getId();
+        String path = "/documents/" + id;
+        docService.applySummary(id, null, "Original");
+        db.update("UPDATE documents SET extraction_stage='EXTRACTED' WHERE id=?", id);
+        assertThat(request("GET", path, null).body()).contains("INDEXING");
+        db.update("UPDATE documents SET extraction_stage='INDEXED' WHERE id=?", id);
+        assertThat(request("GET", path, null).body()).contains("READY");
+        when(elasticsearch.readOcrText(id)).thenReturn("Saved OCR");
+        assertThat(request("POST", path + "/summary", null).body()).contains("SUMMARIZING", "Original");
+        assertThat(request("POST", path + "/summary", null).statusCode()).isEqualTo(202);
+        var message = ArgumentCaptor.forClass(Message.class);
+        verify(rabbit).send(eq(""), eq("document.genai.requested"), message.capture());
+        var job = JsonMapper.builder().build().readTree(message.getValue().getBody());
+        assertThat(job.get("text").asString()).isEqualTo("Saved OCR");
+        var first = java.util.UUID.fromString(job.get("requestId").asString());
+        receiveSummaryResult("{\"documentId\":" + id + ",\"requestId\":\"" + first + "\",\"failed\":true}");
+        assertThat(request("GET", path, null).body()).contains("SUMMARY_FAILED", "Original");
+        request("POST", path + "/summary", null);
+        var second = db.queryForObject("SELECT summary_request_id FROM documents WHERE id=?", java.util.UUID.class, id);
+        docService.applySummary(id, first, "Stale");
+        docService.applySummary(id, null, "Redelivered initial summary");
+        assertThat(request("GET", path, null).body()).contains("Original", "SUMMARIZING");
+        docService.applySummary(id, second, "Replacement");
+        docService.applySummary(id, second, null);
+        assertThat(request("GET", "/documents", null).body()).contains("Replacement", "READY").doesNotContain("Original");
     }
 
     private static final byte[] PDF_HEADER = "%PDF-1.4\n".getBytes(StandardCharsets.US_ASCII);

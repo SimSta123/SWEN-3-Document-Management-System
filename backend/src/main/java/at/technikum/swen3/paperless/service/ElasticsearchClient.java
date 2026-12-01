@@ -60,6 +60,20 @@ public class ElasticsearchClient {
         }
     }
 
+    public String readOcrText(long documentId) throws IOException {
+        var request = HttpRequest.newBuilder(URI.create(indexUrl + "/_doc/" + documentId + "?_source_includes=text"))
+                .timeout(Duration.ofSeconds(10)).header("Authorization", authorization).GET().build();
+        try {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 404) return null;
+            if (response.statusCode() != 200) throw new IOException("OCR text lookup failed: " + response.statusCode());
+            return JsonMapper.builder().build().readTree(response.body()).path("_source").path("text").asString("");
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("OCR text lookup interrupted", exception);
+        }
+    }
+
     public List<Long> search(String term, List<Long> ownedIds) throws IOException {
         if (term == null || term.isBlank()) {
             return List.of();

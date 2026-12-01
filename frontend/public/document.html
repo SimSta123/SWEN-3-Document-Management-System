@@ -42,9 +42,16 @@
       <dl class="metadata">
         <div><dt>Project</dt><dd><a id="detail-project" href="/"></a></dd></div>
         <div><dt>Document ID</dt><dd id="detail-id"></dd></div>
+        <div><dt>Processing</dt><dd><span id="detail-processing" role="status"></span></dd></div>
       </dl>
       <section class="document-summary" aria-labelledby="summary-title">
-        <h2 id="summary-title">AI document summary</h2>
+        <div class="project-summary-header">
+          <h2 id="summary-title">AI document summary</h2>
+          <button type="button" class="button quiet summary-action" id="regenerate-summary" disabled>
+            <svg class="icon" aria-hidden="true"><use href="/icons.svg#refresh"/></svg><span>Regenerate</span>
+          </button>
+        </div>
+        <p id="summary-feedback" class="message" role="status" hidden></p>
         <p id="detail-summary"></p>
       </section>
     </div>

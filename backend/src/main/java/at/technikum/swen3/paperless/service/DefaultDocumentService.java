@@ -1,5 +1,7 @@
 package at.technikum.swen3.paperless.service;
 
+import java.util.UUID;
+
 import static at.technikum.swen3.paperless.auth.LibraryUser.currentId;
 
 import at.technikum.swen3.paperless.model.DocumentEntity;
@@ -213,22 +215,25 @@ public class DefaultDocumentService implements DocumentService {
 
     @Transactional
     @Override
-    public void saveSummary(long documentId, String summary) {
-        if (documentId <= 0) {
-            throw new InvalidInputException("Document id must be positive");
+    public Document regenerateSummary(long documentId) throws IOException {
+        var document = documents.findOwnedForDeletion(documentId, currentId())
+                .orElseThrow(() -> new NotFoundException("Document not found"));
+        if (document.isSummaryPending()) return mapper.toDocument(document);
+        if (!document.isRegeneratable()) {
+            throw new InvalidInputException("A saved OCR result is required to regenerate the summary.");
         }
-        if (summary == null || summary.isBlank()) {
-            throw new InvalidInputException("Document summary must not be blank");
+        String text = elasticsearchClient.readOcrText(documentId);
+        if (text == null || text.isBlank()) {
+            throw new InvalidInputException("No readable OCR text is available for this PDF.");
         }
-
-        documents.findForDeletion(documentId)
-                .filter(document -> !document.hasSummary())
-                .ifPresent(document -> document.setSummary(summary.strip()));
+        var requestId = document.beginRegeneration();
+        eventPublisher.requestSummary(documentId, text, requestId);
+        return mapper.toDocument(document);
     }
 
-    @Override
     @Transactional
-    public void markSummaryFailed(long documentId) {
-        documents.findForDeletion(documentId).ifPresent(DocumentEntity::markSummaryFailed);
+    @Override
+    public void applySummary(long documentId, UUID requestId, String summary) {
+        documents.findForDeletion(documentId).ifPresent(document -> document.applySummary(requestId, summary));
     }
 }

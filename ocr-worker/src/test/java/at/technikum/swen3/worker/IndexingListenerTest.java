@@ -21,8 +21,8 @@ class IndexingListenerTest {
 
     @BeforeEach
     void documentExists() throws Exception {
-        when(documents.whilePresent(eq(42L), any())).thenAnswer(call -> {
-            DocumentLifecycle.IndexOperation operation = call.getArgument(1);
+        when(documents.indexWhilePresent(eq(42L), anyBoolean(), any())).thenAnswer(call -> {
+            DocumentLifecycle.IndexOperation operation = call.getArgument(2);
             operation.run();
             return true;
         });
@@ -30,14 +30,14 @@ class IndexingListenerTest {
 
     @Test
     void queuedResultForDeletedDocumentIsAcknowledgedWithoutIndexing() throws Exception {
-        when(documents.whilePresent(eq(42L), any())).thenReturn(false);
+        when(documents.indexWhilePresent(eq(42L), anyBoolean(), any())).thenReturn(false);
         listener.receiveResult(message("{\"documentId\":42,\"text\":\"Late text\"}"));
         verifyNoInteractions(indexer);
     }
 
     @Test
     void databaseFailureRejectsTheMessageWithoutWritingToElasticsearch() throws Exception {
-        when(documents.whilePresent(eq(42L), any())).thenThrow(new IOException("Database unavailable"));
+        when(documents.indexWhilePresent(eq(42L), anyBoolean(), any())).thenThrow(new IOException("Database unavailable"));
         assertThatThrownBy(() -> listener.receiveResult(message("{\"documentId\":42,\"text\":\"Late text\"}")))
                 .isInstanceOf(AmqpRejectAndDontRequeueException.class);
         verifyNoInteractions(indexer);

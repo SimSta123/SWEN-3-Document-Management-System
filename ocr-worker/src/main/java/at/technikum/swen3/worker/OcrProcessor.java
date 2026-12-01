@@ -27,8 +27,10 @@ public class OcrProcessor {
             logger.info("Skipped OCR for deleted document: documentId={}", documentId);
             return;
         }
-        var directory = Files.createTempDirectory("paperless-ocr-document-");
+        java.nio.file.Path directory = null;
         try {
+            documents.startOcr(documentId);
+            directory = Files.createTempDirectory("paperless-ocr-document-");
             var pdf = directory.resolve("document.pdf");
             storage.download(key, pdf);
             String text = ocr.extract(pdf);
@@ -37,14 +39,18 @@ public class OcrProcessor {
                 return;
             }
             results.publish(documentId, text);
+            documents.finishOcr(documentId);
             logger.info("OCR completed: documentId={}, characters={}", documentId, text.length());
         } catch (IOException | RuntimeException exception) {
             // A delete can remove the original PDF during download or OCR. That is a stale
             // job, not a broken document. Database failures still propagate (fail closed).
-            if (documents.exists(documentId)) throw exception;
+            if (documents.exists(documentId)) {
+                documents.failOcr(documentId);
+                throw exception;
+            }
             logger.info("Discarded failed OCR for deleted document: documentId={}", documentId);
         } finally {
-            PdfOcr.deleteDirectory(directory);
+            if (directory != null) PdfOcr.deleteDirectory(directory);
         }
     }
 }

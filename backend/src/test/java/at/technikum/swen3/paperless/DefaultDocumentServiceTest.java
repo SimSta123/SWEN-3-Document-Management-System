@@ -59,7 +59,7 @@ class DefaultDocumentServiceTest extends AccountServiceTestSupport {
     @Test
     void createDocumentTrimsTitle() {
         DocumentEntity saved = new DocumentEntity(1L, "Invoice");
-        Document expected = new Document(10L, "Invoice", null, null, false);
+        Document expected = new Document(10L, "Invoice", null, null, false, null, false);
 
         when(documents.save(any(DocumentEntity.class))).thenReturn(saved);
         when(mapper.toDocument(saved)).thenReturn(expected);
@@ -102,7 +102,7 @@ class DefaultDocumentServiceTest extends AccountServiceTestSupport {
     @Test
     void createDocumentAcceptsTitleWith255Characters() {
         DocumentEntity saved = new DocumentEntity(1L, "a".repeat(255));
-        Document expected = new Document(10L, "a".repeat(255), null, null, false);
+        Document expected = new Document(10L, "a".repeat(255), null, null, false, null, false);
 
         when(documents.save(any(DocumentEntity.class))).thenReturn(saved);
         when(mapper.toDocument(saved)).thenReturn(expected);

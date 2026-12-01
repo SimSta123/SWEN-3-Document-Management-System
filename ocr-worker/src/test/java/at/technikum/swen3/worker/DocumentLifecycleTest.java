@@ -25,17 +25,31 @@ class DocumentLifecycleTest {
                 System.getProperty("lifecycle.test.user", "sa"), System.getProperty("lifecycle.test.password", ""));
         try (var connection = database.getConnection(); var statement = connection.createStatement()) {
             statement.execute("drop table if exists documents");
-            statement.execute("create table documents (id bigint primary key)");
-            statement.execute("insert into documents values (42)");
+            statement.execute("create table documents (id bigint primary key, extraction_stage varchar(24) default 'QUEUED')");
+            statement.execute("insert into documents(id) values (42)");
         }
         documents = new DocumentLifecycle(database);
+    }
+
+    @Test
+    void lateOcrNotificationsCannotRegressAnIndexedDocument() throws Exception {
+        documents.startOcr(42);
+        documents.indexWhilePresent(42, true, () -> {});
+        documents.finishOcr(42);
+        documents.failOcr(42);
+        documents.failIndex(42);
+        try (var connection = database.getConnection(); var query = connection.createStatement();
+             var rows = query.executeQuery("select extraction_stage from documents where id=42")) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString(1)).isEqualTo("INDEXED");
+        }
     }
 
     @Test
     void deletedRecordSkipsTheIndexOperation() throws Exception {
         deleteRecord();
         assertThat(documents.exists(42)).isFalse();
-        assertThat(documents.whilePresent(42, () -> fail("Must not index a deleted document"))).isFalse();
+        assertThat(documents.indexWhilePresent(42, true, () -> fail("Must not index a deleted document"))).isFalse();
     }
 
     @Test
@@ -46,7 +60,7 @@ class DocumentLifecycleTest {
         var deleteAttempted = new CountDownLatch(1);
         var deletionAcquiredLock = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var index = executor.submit(() -> documents.whilePresent(42, () -> {
+            var index = executor.submit(() -> documents.indexWhilePresent(42, true, () -> {
                 indexingStarted.countDown();
                 await(finishIndexing);
                 indexed.set("Late OCR text");
@@ -82,7 +96,7 @@ class DocumentLifecycleTest {
             var wrote = new CountDownLatch(1);
             var index = executor.submit(() -> {
                 attempted.countDown();
-                return documents.whilePresent(42, wrote::countDown);
+                return documents.indexWhilePresent(42, true, wrote::countDown);
             });
             try {
                 await(attempted);
@@ -105,7 +119,7 @@ class DocumentLifecycleTest {
             var wrote = new CountDownLatch(1);
             var index = executor.submit(() -> {
                 attempted.countDown();
-                return documents.whilePresent(42, wrote::countDown);
+                return documents.indexWhilePresent(42, true, wrote::countDown);
             });
             try {
                 await(attempted);
@@ -121,7 +135,7 @@ class DocumentLifecycleTest {
 
     @Test
     void failedIndexingReleasesItsLockAndLeavesTheRecordAvailable() throws Exception {
-        assertThatThrownBy(() -> documents.whilePresent(42, () -> { throw new IOException("ES down"); }))
+        assertThatThrownBy(() -> documents.indexWhilePresent(42, true, () -> { throw new IOException("ES down"); }))
                 .isInstanceOf(IOException.class).hasMessage("ES down");
         assertThat(documents.exists(42)).isTrue();
         deleteRecord();

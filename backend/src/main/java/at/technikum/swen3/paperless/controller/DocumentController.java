@@ -110,6 +110,12 @@ public class DocumentController {
                 .body(new ByteArrayResource(pdf.bytes()));
     }
 
+    @PostMapping("/documents/{documentId}/summary")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Document regenerateSummary(@PathVariable long documentId) throws IOException {
+        return service.regenerateSummary(documentId);
+    }
+
     @DeleteMapping("/documents/{documentId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteDocument(@PathVariable Long documentId, HttpServletRequest httpRequest) throws IOException {

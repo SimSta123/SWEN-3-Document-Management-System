@@ -24,6 +24,52 @@ function requestError(error, fallback) {
     : fallback;
 }
 
+const processingStages = {
+  UPLOADING: ["Uploading", "active"],
+  QUEUED: ["Queued", "active"],
+  OCR: ["Extracting text (OCR)", "active"],
+  INDEXING: ["Indexing text", "active"],
+  SUMMARIZING: ["Generating summary", "active"],
+  READY: ["Ready", "ready"],
+  OCR_FAILED: ["OCR failed", "failed"],
+  INDEX_FAILED: ["Indexing failed", "failed"],
+  NO_TEXT: ["No readable text", "failed"],
+  SUMMARY_FAILED: ["Summary failed", "failed"],
+  UNKNOWN: ["Status unavailable", "neutral"],
+  METADATA: ["No PDF", "neutral"],
+};
+
+function paintProcessing(badge, stage) {
+  const [label, tone] = processingStages[stage] ?? processingStages.UNKNOWN;
+  badge.className = "processing-badge " + tone;
+  if (badge.textContent !== label) badge.textContent = label;
+  return tone === "active";
+}
+
+// Poll only while visible documents are processing. A new view invalidates any late response.
+function processingPoll(read, update) {
+  let timer;
+  let revision = 0;
+  function schedule(active) {
+    clearTimeout(timer);
+    const current = ++revision;
+    if (!active) return;
+    timer = setTimeout(async () => {
+      if (document.hidden) {
+        schedule(true);
+        return;
+      }
+      try {
+        const snapshot = await read();
+        if (current === revision) schedule(update(snapshot));
+      } catch (error) {
+        if (current === revision) schedule(!error.status || error.status >= 500);
+      }
+    }, 2500);
+  }
+  return schedule;
+}
+
 function addProjectSummary(container, projectId) {
   const path = `/projects/${encodeURIComponent(projectId)}/summary`;
   const previousToggle = container.querySelector(".summary-toggle");
@@ -290,7 +336,19 @@ function startDashboard() {
     return projects.find(project => project.id === record.projectId)?.name ?? unassignedFolder.name;
   }
 
+  const listBadges = new Map();
+  const pollList = processingPoll(() => api("/documents"), records => {
+    let active = false;
+    for (const record of records) {
+      const badge = listBadges.get(record.id);
+      if (badge && paintProcessing(badge, record.processingStatus ?? "METADATA")) active = true;
+    }
+    return active;
+  });
+
   function renderFiles(records) {
+    listBadges.clear();
+    let active = false;
     rows.replaceChildren();
     for (const record of records) {
       const row = document.createElement("li");
@@ -332,9 +390,13 @@ function startDashboard() {
       move.disabled = record.projectId == null && projects.length === 0;
       move.addEventListener("click", () => openMoveDialog(record));
 
-      row.append(file, project, move);
+      const badge = document.createElement("span");
+      if (paintProcessing(badge, record.processingStatus ?? "METADATA")) active = true;
+      listBadges.set(record.id, badge);
+      row.append(file, project, badge, move);
       rows.append(row);
     }
+    pollList(active);
   }
 
   function renderLibrary(allRecords, records) {
@@ -557,9 +619,10 @@ function startDashboard() {
       for (const [index, file] of files.entries()) {
         const status = uploadResults.children[index].lastElementChild;
         showMessage(uploadStatus, `Uploading ${index + 1} of ${files.length}.`);
-        status.textContent = "Uploading…";
+        paintProcessing(status, "UPLOADING");
         try {
           if (!file.size || file.size > 10 * 1024 * 1024) {
+            status.className = "upload-error";
             status.textContent = file.size ? "Too large (10 MiB limit)" : "Empty file";
             continue;
           }
@@ -567,6 +630,7 @@ function startDashboard() {
           data.append("file", file);
           if (uploadProjectId !== null) data.append("projectId", uploadProjectId);
           await api("/documents", { method: "POST", body: data });
+          status.className = "upload-success";
           status.textContent = "Uploaded";
           uploaded++;
         } catch (error) {
@@ -574,6 +638,7 @@ function startDashboard() {
           const message = error.status === 400 || error.status === 413 ? "Invalid PDF or exceeds the size limit"
             : error.status === 404 ? "Project unavailable"
             : "Upload unconfirmed. Check the library before retrying.";
+          status.className = "upload-error";
           status.textContent = requestError(error, message);
         }
       }
@@ -668,7 +733,48 @@ function startDetail() {
   document.querySelector("#back-to-library").href = libraryUrl;
   if (backView !== "all") backLabel.textContent = backView === "unassigned" ? "Unassigned" : "Back to project";
 
+  const summaryButton = document.querySelector("#regenerate-summary");
+  const documentPath = "/documents/" + encodeURIComponent(id);
+  const summaryFeedback = document.querySelector("#summary-feedback");
+  const pollDetail = processingPoll(() => api(documentPath), paintDocumentSummary);
+
+  function paintDocumentSummary(record) {
+    const active = paintProcessing(document.querySelector("#detail-processing"), record.processingStatus ?? "METADATA");
+    const summary = document.querySelector("#detail-summary");
+    summary.textContent = record.summary || "No summary available.";
+    summary.classList.toggle("muted", !record.summary);
+    summaryButton.hidden = !record.hasPdf;
+    summaryButton.disabled = !record.regeneratable;
+    summaryButton.querySelector("span").textContent = record.processingStatus === "SUMMARY_FAILED" ? "Retry" :
+      record.summary ? "Regenerate" : "Generate";
+    const failed = record.processingStatus === "SUMMARY_FAILED";
+    showMessage(summaryFeedback, failed ? (record.summary
+      ? "Regeneration failed. Your previous summary is shown below."
+      : "The summary could not be generated.") : "", failed ? "error" : "");
+    return active;
+  }
+
+  summaryButton.addEventListener("click", async () => {
+    if (summaryButton.disabled) return;
+    pollDetail(false);
+    summaryButton.disabled = refresh.disabled = deleteButton.disabled = true;
+    showMessage(summaryFeedback, "Requesting summary…");
+    try {
+      const record = await api(documentPath + "/summary", { method: "POST" });
+      pollDetail(paintDocumentSummary(record));
+    } catch (error) {
+      showMessage(summaryFeedback, requestError(error, error.status === 400
+        ? "No saved OCR text is available for this PDF."
+        : "Could not confirm the summary request. Refresh to check its status."), "error");
+      summaryButton.disabled = false;
+    } finally {
+      refresh.disabled = deleteButton.disabled = false;
+    }
+  });
+
   async function loadDocument() {
+    pollDetail(false);
+    summaryButton.disabled = true;
     if (!id || !/^[1-9]\d*$/.test(id)) {
       showMessage(status, "No document selected. Go back to the library and choose a document.", "error");
       refresh.hidden = true;
@@ -695,9 +801,7 @@ function startDetail() {
       projectLink.textContent = projectName;
       projectLink.href = viewUrl(record.projectId ?? "unassigned");
       if (String(record.projectId) === backView) backLabel.textContent = projectName;
-      const summary = document.querySelector("#detail-summary");
-      summary.textContent = record.summary || "No summary available.";
-      summary.classList.toggle("muted", !record.summary);
+      pollDetail(paintDocumentSummary(record));
       openPdf.href = "/api/documents/" + encodeURIComponent(id) + "/pdf";
       openPdf.hidden = !record.hasPdf;
       details.hidden = false;

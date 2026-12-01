@@ -83,6 +83,7 @@ The table below uses the backend paths. When calling through nginx, add `/api`, 
 | GET | `/documents` | List all documents |
 | GET | `/documents?search=Hello` | Find documents whose OCR text matches the search |
 | GET | `/documents/{documentId}` | Read a document |
+| POST | `/documents/{documentId}/summary` | Generate a replacement summary from the saved OCR text |
 | GET | `/documents/{documentId}/pdf` | Open the original PDF |
 | DELETE | `/documents/{documentId}` | Delete a document, its PDF and its search entry |
 | DELETE | `/documents/{documentId}/project` | Move a document to Unassigned |
@@ -113,6 +114,12 @@ docker compose logs --since 1m ocr-worker
 The command assumes a signed-in cookie jar and its current CSRF token. On Windows, use `curl.exe` and replace the path with your PDF's path. The response should be 201 with the new document ID. After processing, the worker logs `OCR completed: documentId=<id>`.
 
 Uploads are limited to 10 MiB. The REST endpoint rejects empty files and files without a `%PDF-` header. It only checks the header; the worker parses the PDF later. Creating a record from a JSON title still works, but that record has no PDF to process.
+
+### Document processing and regeneration
+
+The library and document details show worker progress from PostgreSQL. Indexing and the initial summary run independently after OCR. **Ready** means Elasticsearch accepted the index entry and the summary was saved. PDFs uploaded before progress tracking show **Status unavailable** until a new operation confirms their state. Metadata-only records show **No PDF**.
+
+On a document, **Regenerate** retrieves its indexed OCR text and sends a request to the same summary queue as an initial upload. The current summary stays visible until a replacement succeeds. The worker echoes the request ID so a delayed result cannot overwrite a newer summary. A failed generation can be retried if readable indexed text is available.
 
 ## OCR and indexing
 

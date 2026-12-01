@@ -175,7 +175,7 @@ class DefaultProjectServiceTest extends AccountServiceTestSupport {
     void assignDocumentAssignsAndSavesDocument() {
         ProjectEntity project = new ProjectEntity(1L, "University", "");
         DocumentEntity document = new DocumentEntity(1L, "Notes");
-        Document expected = new Document(10L, "Notes", 1L, null, false);
+        Document expected = new Document(10L, "Notes", 1L, null, false, null, false);
 
         when(projects.findByIdAndOwnerId(1L, 1L)).thenReturn(Optional.of(project));
         when(documents.findByIdAndOwnerId(10L, 1L)).thenReturn(Optional.of(document));
@@ -195,7 +195,7 @@ class DefaultProjectServiceTest extends AccountServiceTestSupport {
         ProjectEntity newProject = new ProjectEntity(1L, "New", "");
         DocumentEntity document = new DocumentEntity(1L, "Notes");
         document.assignTo(oldProject);
-        Document expected = new Document(10L, "Notes", 2L, null, false);
+        Document expected = new Document(10L, "Notes", 2L, null, false, null, false);
 
         when(projects.findByIdAndOwnerId(2L, 1L)).thenReturn(Optional.of(newProject));
         when(documents.findByIdAndOwnerId(10L, 1L)).thenReturn(Optional.of(document));
@@ -214,7 +214,7 @@ class DefaultProjectServiceTest extends AccountServiceTestSupport {
         ProjectEntity project = new ProjectEntity(1L, "University", "");
         DocumentEntity document = new DocumentEntity(1L, "Notes");
         document.assignTo(project);
-        Document expected = new Document(10L, "Notes", 1L, null, false);
+        Document expected = new Document(10L, "Notes", 1L, null, false, null, false);
 
         when(projects.findByIdAndOwnerId(1L, 1L)).thenReturn(Optional.of(project));
         when(documents.findByIdAndOwnerId(10L, 1L)).thenReturn(Optional.of(document));
@@ -271,8 +271,8 @@ class DefaultProjectServiceTest extends AccountServiceTestSupport {
     void listDocumentsInProjectReturnsMappedDocumentsInRepositoryOrder() {
         DocumentEntity first = new DocumentEntity(1L, "First");
         DocumentEntity second = new DocumentEntity(1L, "Second");
-        Document firstResult = new Document(10L, "First", 1L, null, false);
-        Document secondResult = new Document(11L, "Second", 1L, null, false);
+        Document firstResult = new Document(10L, "First", 1L, null, false, null, false);
+        Document secondResult = new Document(11L, "Second", 1L, null, false, null, false);
 
         when(projects.existsByIdAndOwnerId(1L, 1L)).thenReturn(true);
         when(documents.findByProjectIdOrderByIdAsc(1L)).thenReturn(List.of(first, second));
