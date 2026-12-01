@@ -74,8 +74,10 @@
   <dialog id="upload-dialog" aria-labelledby="upload-title">
     <form id="upload-form">
       <h2 id="upload-title">Upload PDFs</h2>
-      <label for="upload-destination">Destination</label>
-      <select id="upload-destination"></select>
+      <fieldset id="upload-destination" class="destination-picker">
+        <legend>Destination</legend>
+        <div class="destination-list"></div>
+      </fieldset>
       <div class="file-picker">
         <input id="pdf-file" class="visually-hidden" type="file" name="file" accept=".pdf,application/pdf" aria-describedby="pdf-name" multiple required>
         <label for="pdf-file" class="button secondary">
@@ -98,8 +100,10 @@
       <h2 id="project-title">New project</h2>
       <label for="project-name">Name</label>
       <input id="project-name" name="name" maxlength="200" required>
-      <label for="project-parent">Parent project</label>
-      <select id="project-parent"></select>
+      <fieldset id="project-parent" class="destination-picker">
+        <legend>Parent project</legend>
+        <div class="destination-list"></div>
+      </fieldset>
       <label for="project-description">Description (optional)</label>
       <textarea id="project-description" name="description" maxlength="2000" rows="3"></textarea>
       <p id="project-status" class="message" role="status" hidden></p>
@@ -114,8 +118,10 @@
     <form id="project-move-form">
       <h2 id="project-move-title">Move project</h2>
       <p class="muted" id="project-move-path"></p>
-      <label for="project-move-parent">Parent project</label>
-      <select id="project-move-parent"></select>
+      <fieldset id="project-move-parent" class="destination-picker">
+        <legend>Parent project</legend>
+        <div class="destination-list"></div>
+      </fieldset>
       <p id="project-move-status" class="message" role="status" hidden></p>
       <div class="dialog-actions">
         <button class="button quiet" type="button" data-close>Cancel</button>
@@ -144,8 +150,10 @@
         <p class="muted">Currently in <span id="move-source"></span></p>
       </div>
     </div>
-    <p id="move-destination">Move to</p>
-    <div id="move-options" class="folder-list move-options" role="group" aria-labelledby="move-destination"></div>
+    <fieldset id="move-options" class="destination-picker">
+      <legend>Move to</legend>
+      <div class="destination-list"></div>
+    </fieldset>
     <p id="move-status" class="message" role="status" hidden></p>
     <div class="dialog-actions">
       <button class="button quiet" type="button" data-close>Cancel</button>

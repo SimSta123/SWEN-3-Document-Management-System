@@ -432,7 +432,6 @@ dialog[data-busy] [data-close] { opacity: .5; cursor: default; }
   max-height: 32vh;
   overflow-y: auto;
 }
-#upload-destination { font: inherit; color: var(--ink); background: var(--surface); }
 #upload-form { grid-template-columns: minmax(0, 1fr); }
 #upload-results li {
   display: grid;
@@ -464,8 +463,30 @@ dialog[data-busy] [data-close] { opacity: .5; cursor: default; }
 }
 
 #move-document-title { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
-#move-destination { margin: 12px 0 6px; font-size: 13px; font-weight: 700; }
-.move-options .folder-link { border-color: var(--line); overflow-wrap: anywhere; }
+.destination-picker { min-width: 0; padding: 0; margin: 0; border: 0; }
+.destination-picker legend { padding: 0 0 5px; font-size: 14px; font-weight: 650; }
+#move-options { margin-top: 12px; }
+.destination-list {
+  max-height: min(32vh, 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.destination-row {
+  padding-inline-start: calc(10px + var(--depth) * 13px);
+  border: 0;
+  border-radius: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+.destination-row + .destination-row { border-top: 1px solid var(--line); }
+.destination-trail, .destination-current { color: var(--muted); font-size: 12px; }
+.destination-trail { display: block; }
+.destination-row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.destination-row:has(:checked), .destination-row:disabled { background: var(--selected); color: var(--accent); }
+.destination-row:disabled { opacity: 1; cursor: default; }
+.destination-row:focus-visible, .destination-row:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .project-icon-heading {
   display: flex;
   justify-content: space-between;
