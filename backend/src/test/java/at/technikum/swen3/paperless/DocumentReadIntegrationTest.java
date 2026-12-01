@@ -18,6 +18,13 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.net.URI;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import at.technikum.swen3.paperless.auth.LibraryUser;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.junit.jupiter.api.AfterEach;
+import tools.jackson.databind.json.JsonMapper;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -50,10 +57,44 @@ class DocumentReadIntegrationTest {
     @Autowired private ProjectRepository projects;
     @Autowired private SummaryResultListener summaryResults;
 
+    @Autowired private JdbcTemplate db;
+    private HttpClient client;
+    private String csrf;
+    private static final String TEST_PASSWORD = "Example8";
+
+    private void newBrowser() {
+        client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+    }
+
+    private void refreshCsrf() throws Exception {
+        csrf = JsonMapper.builder().build().readTree(request("GET", "/auth/csrf", null).body()).get("token").asString();
+    }
+
+    private void registerAndLogin(String name) throws Exception {
+        refreshCsrf();
+        assertThat(request("POST", "/auth/register", "{\"username\":\"" + name + "\",\"password\":\"" + TEST_PASSWORD + "\"}").statusCode()).isEqualTo(201);
+        var login = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/auth/login"))
+                .header("Content-Type", "application/x-www-form-urlencoded").header("X-CSRF-TOKEN", csrf)
+                .POST(HttpRequest.BodyPublishers.ofString("username=" + name + "&password=" + TEST_PASSWORD)).build();
+        assertThat(client.send(login, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(204);
+        refreshCsrf();
+    }
+
+    @AfterEach
+    void closeSession() {
+        SecurityContextHolder.clearContext();
+        client.close();
+    }
+
     @BeforeEach
-    void clearRecords() {
+    void clearRecords() throws Exception {
         documents.deleteAll();
         projects.deleteAll();
+        db.update("DELETE FROM accounts");
+        newBrowser();
+        registerAndLogin("reviewer");
+        long owner = db.queryForObject("SELECT id FROM accounts WHERE username = 'reviewer'", Long.class);
+        AccountServiceTestSupport.authenticate(new LibraryUser(owner, "reviewer", ""));
     }
 
     @MockitoBean
@@ -61,6 +102,14 @@ class DocumentReadIntegrationTest {
 
     @MockitoBean
     private at.technikum.swen3.paperless.service.ElasticsearchClient elasticsearch;
+
+    @Test
+    void registrationRejectsShortOrIncompletePasswords() throws Exception {
+        for (String password : new String[]{"Short1x", "lowercase1", "UPPERCASE1", "MixedCase"}) {
+            var body = "{\"username\":\"new-user\",\"password\":\"" + password + "\"}";
+            assertThat(request("POST", "/auth/register", body).statusCode()).isEqualTo(400);
+        }
+    }
 
     @Test
     void deletingPdfRemovesMetadataOriginalAndSearchEntry() throws Exception {
@@ -91,15 +140,14 @@ class DocumentReadIntegrationTest {
     }
 
     private HttpResponse<String> request(String method, String path, String body) throws Exception {
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "application/json")
-                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
-                            : HttpRequest.BodyPublishers.ofString(body))
-                    .build();
-            return client.send(request, HttpResponse.BodyHandlers.ofString());
-        }
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(10))
+                .header("X-CSRF-TOKEN", csrf == null ? "" : csrf)
+                .header("Content-Type", "application/json")
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     @Test
@@ -185,13 +233,12 @@ class DocumentReadIntegrationTest {
                     + title + "\r\n").getBytes(StandardCharsets.UTF_8));
         }
         body.writeBytes(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/documents"))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
-            return client.send(request, HttpResponse.BodyHandlers.ofString());
-        }
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/documents"))
+                .timeout(Duration.ofSeconds(10))
+                .header("X-CSRF-TOKEN", csrf)
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     @Test
@@ -256,6 +303,40 @@ class DocumentReadIntegrationTest {
         summaryResults.receive(new Message(json.getBytes(StandardCharsets.UTF_8)));
     }
 
+    @Test
+    void accountsIsolateContentAndMutationsAcrossSessions() throws Exception {
+        var privateDocument = docService.createDocument("Private file");
+        var privateProject = service.createProject("Private folder", "");
+        service.assignDocument(privateProject.id(), privateDocument.id());
+        String file = "/documents/" + privateDocument.id();
+        String folder = "/projects/" + privateProject.id();
+        assertThat(request("POST", "/auth/logout", null).statusCode()).isEqualTo(204);
+        assertThat(request("GET", file, null).statusCode()).isEqualTo(401);
+        client.close();
+        newBrowser();
+        registerAndLogin("second");
+        assertThat(request("GET", "/documents", null).body()).isEqualTo("[]");
+        assertThat(request("GET", "/projects", null).body()).isEqualTo("[]");
+        for (String endpoint : new String[]{file, file + "/pdf", folder + "/documents", folder + "/summary"}) {
+            assertThat(request("GET", endpoint, null).statusCode()).isEqualTo(404);
+        }
+        assertThat(request("POST", folder + "/summary", null).statusCode()).isEqualTo(404);
+        assertThat(request("DELETE", file + "/project", null).statusCode()).isEqualTo(404);
+        assertThat(request("DELETE", file, null).statusCode()).isEqualTo(404);
+        assertThat(request("DELETE", folder, null).statusCode()).isEqualTo(404);
+        var json = JsonMapper.builder().build();
+        var ownProject = json.readTree(request("POST", "/projects", "{\"name\":\"Second folder\",\"description\":\"\"}").body()).get("id").asLong();
+        var ownDocument = json.readTree(request("POST", "/documents", "{\"title\":\"Second file\"}").body()).get("id").asLong();
+        assertThat(request("PUT", "/projects/" + ownProject + file, null).statusCode()).isEqualTo(404);
+        assertThat(request("PUT", folder + "/documents/" + ownDocument, null).statusCode()).isEqualTo(404);
+        when(elasticsearch.search("file", java.util.List.of(ownDocument)))
+                .thenReturn(java.util.List.of(privateDocument.id(), ownDocument));
+        assertThat(request("GET", "/documents?search=file", null).body()).contains("Second file").doesNotContain("Private file");
+        csrf = "invalid";
+        assertThat(request("DELETE", "/documents/" + ownDocument, null).statusCode()).isEqualTo(403);
+        assertThat(documents.count()).isEqualTo(2);
+    }
+
     private static final byte[] PDF_HEADER = "%PDF-1.4\n".getBytes(StandardCharsets.US_ASCII);
 
     @Test
@@ -276,13 +357,11 @@ class DocumentReadIntegrationTest {
         assertThat(response.body()).isEqualTo(new String(PDF_HEADER, StandardCharsets.US_ASCII));
         verify(s3).getObject(argThat((GetObjectRequest request) -> request.key().equals(document.getObjectKey())));
 
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            var rangeRequest = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                    .timeout(Duration.ofSeconds(10)).header("Range", "bytes=0-4").build();
-            var range = client.send(rangeRequest, HttpResponse.BodyHandlers.ofString());
-            assertThat(range.statusCode()).isEqualTo(206);
-            assertThat(range.body()).isEqualTo("%PDF-");
-        }
+        var rangeRequest = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(10)).header("Range", "bytes=0-4").build();
+        var range = client.send(rangeRequest, HttpResponse.BodyHandlers.ofString());
+        assertThat(range.statusCode()).isEqualTo(206);
+        assertThat(range.body()).isEqualTo("%PDF-");
     }
 
     @Test

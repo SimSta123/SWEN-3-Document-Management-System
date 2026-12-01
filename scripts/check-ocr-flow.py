@@ -9,6 +9,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from library_session import LibrarySession
+
 
 api_url = os.environ.get("API_URL", "http://localhost:8081")
 management_url = os.environ.get("RABBITMQ_MANAGEMENT_URL", "http://127.0.0.1:15672")
@@ -82,13 +84,14 @@ def hello_pdf():
     return bytes(pdf)
 
 
+library = LibrarySession(api_url)
 boundary = "ocr-check-" + uuid.uuid4().hex
 body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="HelloWorld.pdf"\r\n'
         'Content-Type: application/pdf\r\n\r\n').encode() + hello_pdf() + f"\r\n--{boundary}--\r\n".encode()
 request = urllib.request.Request(api_url + "/documents", data=body, headers={
     "Content-Type": "multipart/form-data; boundary=" + boundary,
 })
-with urllib.request.urlopen(request, timeout=30) as response:
+with library.open(request, timeout=30) as response:
     assert response.status == 201, response.status
     document = json.load(response)
 

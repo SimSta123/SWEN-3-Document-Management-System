@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import tools.jackson.databind.json.JsonMapper;
@@ -61,20 +60,18 @@ public class ElasticsearchClient {
         }
     }
 
-    public List<Long> search(String term) throws IOException {
+    public List<Long> search(String term, List<Long> ownedIds) throws IOException {
         if (term == null || term.isBlank()) {
             return List.of();
         }
 
         var json = JsonMapper.builder().build();
 
-        String body = json.writeValueAsString(Map.of(
-                "size", 100,
-                "_source", List.of("documentId"),
-                "query", Map.of(
-                        "match", Map.of("text", term.strip())
-                )
-        ));
+        var ownedDocuments = Map.of("ids", Map.of("values", ownedIds.stream().map(String::valueOf).toList()));
+        var query = Map.of("bool", Map.of(
+                "must", Map.of("match", Map.of("text", term.strip())),
+                "filter", ownedDocuments));
+        String body = json.writeValueAsString(Map.of("size", 100, "_source", List.of("documentId"), "query", query));
 
         var request = HttpRequest.newBuilder(
                         URI.create(indexUrl + "/_search"))

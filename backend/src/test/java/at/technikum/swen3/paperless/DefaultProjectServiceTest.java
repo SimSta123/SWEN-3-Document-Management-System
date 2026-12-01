@@ -16,7 +16,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Sort;
 import at.technikum.swen3.paperless.service.exception.InvalidInputException;
 import at.technikum.swen3.paperless.service.exception.NotFoundException;
 import org.slf4j.Logger;
@@ -35,7 +34,7 @@ import static org.mockito.Mockito.*;
 import at.technikum.swen3.paperless.rabbitMQ.DocumentEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
-class DefaultProjectServiceTest {
+class DefaultProjectServiceTest extends AccountServiceTestSupport {
 
     @Mock
     private ProjectRepository projects;
@@ -61,7 +60,7 @@ class DefaultProjectServiceTest {
 
     @Test
     void createProjectTrimsNameAndDescription() {
-        ProjectEntity saved = new ProjectEntity("University", "Course documents");
+        ProjectEntity saved = new ProjectEntity(1L, "University", "Course documents");
         Project expected = new Project(1L, "University", "Course documents");
 
         when(projects.save(any(ProjectEntity.class))).thenReturn(saved);
@@ -79,7 +78,7 @@ class DefaultProjectServiceTest {
 
     @Test
     void createProjectConvertsNullDescriptionToEmptyString() {
-        ProjectEntity saved = new ProjectEntity("University", "");
+        ProjectEntity saved = new ProjectEntity(1L, "University", "");
         Project expected = new Project(1L, "University", "");
 
         when(projects.save(any(ProjectEntity.class))).thenReturn(saved);
@@ -131,7 +130,7 @@ class DefaultProjectServiceTest {
 
     @Test
     void createProjectAcceptsLimitLengthNameAndDescription() {
-        ProjectEntity saved = new ProjectEntity("a".repeat(200), "a".repeat(2000));
+        ProjectEntity saved = new ProjectEntity(1L, "a".repeat(200), "a".repeat(2000));
         Project expected = new Project(1L, "a".repeat(200), "a".repeat(2000));
 
         when(projects.save(any(ProjectEntity.class))).thenReturn(saved);
@@ -149,23 +148,23 @@ class DefaultProjectServiceTest {
 
     @Test
     void listProjectsRequestsIdSortingAndMapsResults() {
-        ProjectEntity first = new ProjectEntity("First", "");
-        ProjectEntity second = new ProjectEntity("Second", "");
+        ProjectEntity first = new ProjectEntity(1L, "First", "");
+        ProjectEntity second = new ProjectEntity(1L, "Second", "");
         Project firstResult = new Project(1L, "First", "");
         Project secondResult = new Project(2L, "Second", "");
 
-        when(projects.findAll(Sort.by("id"))).thenReturn(List.of(first, second));
+        when(projects.findByOwnerIdOrderByIdAsc(1L)).thenReturn(List.of(first, second));
         when(mapper.toProject(first)).thenReturn(firstResult);
         when(mapper.toProject(second)).thenReturn(secondResult);
 
         assertThat(service.listProjects()).containsExactly(firstResult, secondResult);
 
-        verify(projects).findAll(Sort.by("id"));
+        verify(projects).findByOwnerIdOrderByIdAsc(1L);
     }
 
     @Test
     void listProjectsReturnsEmptyListWhenNoProjectsExist() {
-        when(projects.findAll(Sort.by("id"))).thenReturn(List.of());
+        when(projects.findByOwnerIdOrderByIdAsc(1L)).thenReturn(List.of());
 
         assertThat(service.listProjects()).isEmpty();
 
@@ -174,12 +173,12 @@ class DefaultProjectServiceTest {
 
     @Test
     void assignDocumentAssignsAndSavesDocument() {
-        ProjectEntity project = new ProjectEntity("University", "");
-        DocumentEntity document = new DocumentEntity("Notes");
+        ProjectEntity project = new ProjectEntity(1L, "University", "");
+        DocumentEntity document = new DocumentEntity(1L, "Notes");
         Document expected = new Document(10L, "Notes", 1L, null, false);
 
-        when(projects.findById(1L)).thenReturn(Optional.of(project));
-        when(documents.findById(10L)).thenReturn(Optional.of(document));
+        when(projects.findByIdAndOwnerId(1L, 1L)).thenReturn(Optional.of(project));
+        when(documents.findByIdAndOwnerId(10L, 1L)).thenReturn(Optional.of(document));
         when(documents.save(document)).thenReturn(document);
         when(mapper.toDocument(document)).thenReturn(expected);
 
@@ -192,14 +191,14 @@ class DefaultProjectServiceTest {
 
     @Test
     void assignDocumentMovesDocumentToAnotherProject() {
-        ProjectEntity oldProject = new ProjectEntity("Old", "");
-        ProjectEntity newProject = new ProjectEntity("New", "");
-        DocumentEntity document = new DocumentEntity("Notes");
+        ProjectEntity oldProject = new ProjectEntity(1L, "Old", "");
+        ProjectEntity newProject = new ProjectEntity(1L, "New", "");
+        DocumentEntity document = new DocumentEntity(1L, "Notes");
         document.assignTo(oldProject);
         Document expected = new Document(10L, "Notes", 2L, null, false);
 
-        when(projects.findById(2L)).thenReturn(Optional.of(newProject));
-        when(documents.findById(10L)).thenReturn(Optional.of(document));
+        when(projects.findByIdAndOwnerId(2L, 1L)).thenReturn(Optional.of(newProject));
+        when(documents.findByIdAndOwnerId(10L, 1L)).thenReturn(Optional.of(document));
         when(documents.save(document)).thenReturn(document);
         when(mapper.toDocument(document)).thenReturn(expected);
 
@@ -212,13 +211,13 @@ class DefaultProjectServiceTest {
 
     @Test
     void assignDocumentToSameProjectAgainIsSafe() {
-        ProjectEntity project = new ProjectEntity("University", "");
-        DocumentEntity document = new DocumentEntity("Notes");
+        ProjectEntity project = new ProjectEntity(1L, "University", "");
+        DocumentEntity document = new DocumentEntity(1L, "Notes");
         document.assignTo(project);
         Document expected = new Document(10L, "Notes", 1L, null, false);
 
-        when(projects.findById(1L)).thenReturn(Optional.of(project));
-        when(documents.findById(10L)).thenReturn(Optional.of(document));
+        when(projects.findByIdAndOwnerId(1L, 1L)).thenReturn(Optional.of(project));
+        when(documents.findByIdAndOwnerId(10L, 1L)).thenReturn(Optional.of(document));
         when(documents.save(document)).thenReturn(document);
         when(mapper.toDocument(document)).thenReturn(expected);
 
@@ -229,7 +228,7 @@ class DefaultProjectServiceTest {
 
     @Test
     void assignDocumentThrowsNotFoundWhenProjectDoesNotExist() {
-        when(projects.findById(1L)).thenReturn(Optional.empty());
+        when(projects.findByIdAndOwnerId(1L, 1L)).thenReturn(Optional.empty());
 
         NotFoundException exception = catchThrowableOfType(NotFoundException.class,
                 () -> service.assignDocument(1L, 10L));
@@ -241,10 +240,10 @@ class DefaultProjectServiceTest {
 
     @Test
     void assignDocumentThrowsNotFoundWhenDocumentDoesNotExist() {
-        ProjectEntity project = new ProjectEntity("University", "");
+        ProjectEntity project = new ProjectEntity(1L, "University", "");
 
-        when(projects.findById(1L)).thenReturn(Optional.of(project));
-        when(documents.findById(10L)).thenReturn(Optional.empty());
+        when(projects.findByIdAndOwnerId(1L, 1L)).thenReturn(Optional.of(project));
+        when(documents.findByIdAndOwnerId(10L, 1L)).thenReturn(Optional.empty());
 
         NotFoundException exception = catchThrowableOfType(NotFoundException.class,
                 () -> service.assignDocument(1L, 10L));
@@ -270,12 +269,12 @@ class DefaultProjectServiceTest {
 
     @Test
     void listDocumentsInProjectReturnsMappedDocumentsInRepositoryOrder() {
-        DocumentEntity first = new DocumentEntity("First");
-        DocumentEntity second = new DocumentEntity("Second");
+        DocumentEntity first = new DocumentEntity(1L, "First");
+        DocumentEntity second = new DocumentEntity(1L, "Second");
         Document firstResult = new Document(10L, "First", 1L, null, false);
         Document secondResult = new Document(11L, "Second", 1L, null, false);
 
-        when(projects.existsById(1L)).thenReturn(true);
+        when(projects.existsByIdAndOwnerId(1L, 1L)).thenReturn(true);
         when(documents.findByProjectIdOrderByIdAsc(1L)).thenReturn(List.of(first, second));
         when(mapper.toDocument(first)).thenReturn(firstResult);
         when(mapper.toDocument(second)).thenReturn(secondResult);
@@ -287,7 +286,7 @@ class DefaultProjectServiceTest {
 
     @Test
     void listDocumentsInProjectReturnsEmptyListWhenProjectHasNoDocuments() {
-        when(projects.existsById(1L)).thenReturn(true);
+        when(projects.existsByIdAndOwnerId(1L, 1L)).thenReturn(true);
         when(documents.findByProjectIdOrderByIdAsc(1L)).thenReturn(List.of());
 
         assertThat(service.listDocumentsInProject(1L)).isEmpty();
@@ -297,7 +296,7 @@ class DefaultProjectServiceTest {
 
     @Test
     void listDocumentsInProjectThrowsNotFoundWhenProjectDoesNotExist() {
-        when(projects.existsById(1L)).thenReturn(false);
+        when(projects.existsByIdAndOwnerId(1L, 1L)).thenReturn(false);
 
         NotFoundException exception = catchThrowableOfType(NotFoundException.class,
                 () -> service.listDocumentsInProject(1L));

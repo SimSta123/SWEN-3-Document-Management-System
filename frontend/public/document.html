@@ -5,12 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Document | Paperless</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/account.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
-<body data-page="detail">
+<body hidden data-page="detail">
   <header class="app-header">
     <a class="brand" href="/"><svg class="brand-icon" aria-hidden="true"><use href="/icons.svg#brand"/></svg>Paperless</a>
+    <button class="button quiet" type="button" id="logout">Sign out</button>
   </header>
+  <p id="account-status" role="status" class="account-feedback"></p>
   <main class="detail-page">
     <div class="detail-toolbar">
       <a id="back-to-library" class="back-link" href="/">

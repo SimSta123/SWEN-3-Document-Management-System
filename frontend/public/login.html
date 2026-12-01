@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Paperless</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/account.js" defer></script>
+</head>
+<body data-page="login">
+  <header class="app-header"><a class="brand" href="/"><svg class="brand-icon" aria-hidden="true"><use href="/icons.svg#brand"/></svg>Paperless</a></header>
+  <main class="account-panel">
+    <h1>Sign in</h1>
+    <p id="registration-help" class="muted" hidden>Use 3–64 letters, numbers, dots, underscores or hyphens for your username. Use 8–128 characters for your password, including a lowercase letter, an uppercase letter and a digit.</p>
+    <form id="account-form" method="post" action="/api/auth/login">
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+      <p class="account-feedback" id="account-status" role="status"></p>
+      <button id="submit-account" type="submit" class="button primary">Sign in</button>
+    </form>
+    <button id="toggle-registration" class="button quiet" type="button">Create an account</button>
+  </main>
+</body>
+</html>

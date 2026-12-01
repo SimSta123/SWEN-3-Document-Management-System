@@ -91,16 +91,26 @@ The table below uses the backend paths. When calling through nginx, add `/api`, 
 
 See [project and document requests](requests/projects.http) and [health requests](requests/health.http) for examples.
 
+### Reviewer sign-in and private libraries
+
+Open the website and choose **Create an account**. Pick a username (3–64 letters, digits, dots, underscores or hyphens) and a password (8–128 characters, including a lowercase letter, an uppercase letter and a digit). Registration opens an empty library. To demonstrate isolation, upload a PDF or create a project, then open a private browser window and register a second account. A document link copied from the first account returns 404 in the second.
+
+Passwords use salted PBKDF2 hashes. Spring Security manages a server-side session with an HttpOnly cookie, a 30-minute idle timeout and logout. On an HTTPS deployment set `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` on the backend. The local Compose website uses HTTP on loopback.
+
+For API clients, keep a cookie jar across requests. Read `GET /auth/csrf` and send its `token` in the `X-CSRF-TOKEN` header for writes. Register via JSON at `POST /auth/register`, then send URL-encoded `username` and `password` to `POST /auth/login`. Fetch a fresh token after login. `GET /auth/me` shows the session username, and `POST /auth/logout` ends the session. Use the website's `/api` prefix when going through nginx.
+
+Each new project and document belongs to a numeric account ID. The course demo starts with a fresh database. If you reuse an older database, its pre-account records stay outside every user library.
+
 ### Upload a PDF
 
 Use the website's PDF upload form, or send a multipart request with a `file` field. The API also accepts an optional `title`; otherwise it uses the filename.
 
 ```sh
-curl --fail-with-body -F "file=@/path/to/notes.pdf;type=application/pdf" -F "title=Course notes" http://localhost/api/documents
+curl --fail-with-body -b cookies.txt -H "X-CSRF-TOKEN: $CSRF_TOKEN" -F "file=@/path/to/notes.pdf;type=application/pdf" -F "title=Course notes" http://localhost/api/documents
 docker compose logs --since 1m ocr-worker
 ```
 
-On Windows, use `curl.exe` and replace the path with your PDF's path. The response should be 201 with the new document ID. After processing, the worker logs `OCR completed: documentId=<id>`.
+The command assumes a signed-in cookie jar and its current CSRF token. On Windows, use `curl.exe` and replace the path with your PDF's path. The response should be 201 with the new document ID. After processing, the worker logs `OCR completed: documentId=<id>`.
 
 Uploads are limited to 10 MiB. The REST endpoint rejects empty files and files without a `%PDF-` header. It only checks the header; the worker parses the PDF later. Creating a record from a JSON title still works, but that record has no PDF to process.
 

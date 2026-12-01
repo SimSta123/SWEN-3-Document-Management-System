@@ -13,6 +13,9 @@ public class ProjectEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "owner_id", updatable = false)
+    private Long ownerId;
+
     @Column(nullable = false, length = 200)
     private String name;
 
@@ -32,7 +35,8 @@ public class ProjectEntity {
 
     protected ProjectEntity() {}
 
-    public ProjectEntity(String name, String description) {
+    public ProjectEntity(long ownerId, String name, String description) {
+        this.ownerId = ownerId;
         this.name = name;
         this.description = description;
     }

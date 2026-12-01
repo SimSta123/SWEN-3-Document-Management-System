@@ -10,6 +10,9 @@ public class DocumentEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "owner_id", updatable = false)
+    private Long ownerId;
+
     @Column(nullable = false, length = 255)
     private String title;
 
@@ -37,13 +40,15 @@ public class DocumentEntity {
 
     protected DocumentEntity() {}
 
-    public DocumentEntity(String title) {
+    public DocumentEntity(long ownerId, String title) {
+        this.ownerId = ownerId;
         this.title = title;
     }
 
     //Titel = Name des Documents
     //Key = Key in RustFS für das Doku
-    public DocumentEntity(String title, String key, @Nullable String originalFilename, String contentType, long size) {
+    public DocumentEntity(long ownerId, String title, String key, @Nullable String originalFilename, String contentType, long size) {
+        this.ownerId = ownerId;
         this.title = title;
         this.objectKey = key;
         this.originalFilename = originalFilename;

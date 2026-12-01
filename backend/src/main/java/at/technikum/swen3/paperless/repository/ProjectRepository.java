@@ -8,8 +8,18 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
+import java.util.List;
 
 public interface ProjectRepository extends JpaRepository<ProjectEntity, Long> {
+    List<ProjectEntity> findByOwnerIdOrderByIdAsc(long ownerId);
+    Optional<ProjectEntity> findByIdAndOwnerId(long id, long ownerId);
+
+    boolean existsByIdAndOwnerId(long id, long ownerId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from ProjectEntity p where p.id = :projectId and p.ownerId = :ownerId")
+    Optional<ProjectEntity> findOwnedForUpdate(long projectId, long ownerId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from ProjectEntity p where p.id = :projectId")
     Optional<ProjectEntity> findForUpdate(@Param("projectId") long projectId);

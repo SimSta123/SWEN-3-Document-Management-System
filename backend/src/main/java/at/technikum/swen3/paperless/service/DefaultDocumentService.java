@@ -1,7 +1,8 @@
 package at.technikum.swen3.paperless.service;
 
+import static at.technikum.swen3.paperless.auth.LibraryUser.currentId;
+
 import at.technikum.swen3.paperless.model.DocumentEntity;
-import at.technikum.swen3.paperless.model.ProjectEntity;
 import at.technikum.swen3.paperless.rabbitMQ.DocumentEventPublisher;
 import at.technikum.swen3.paperless.repository.DocumentRepository;
 import at.technikum.swen3.paperless.service.exception.InvalidInputException;
@@ -11,7 +12,6 @@ import at.technikum.swen3.paperless.service.model.Document;
 import at.technikum.swen3.paperless.service.model.DocumentPdf;
 import at.technikum.swen3.paperless.storage.DocumentStorage;
 import org.slf4j.Logger;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -56,7 +56,7 @@ public class DefaultDocumentService implements DocumentService {
             throw new InvalidInputException("Document title must not exceed 255 characters");
         }
 
-        DocumentEntity newDocument = documents.save(new DocumentEntity(cleanTitle));
+        DocumentEntity newDocument = documents.save(new DocumentEntity(currentId(), cleanTitle));
 
         eventPublisher.publishDocumentCreated(newDocument.getId());
 
@@ -89,7 +89,7 @@ public class DefaultDocumentService implements DocumentService {
         String key = storeDocument.upload(multipartFile);
 
         DocumentEntity newDocument = documents.save(
-                new DocumentEntity(cleanTitle, key, multipartFile.getOriginalFilename(), "application/pdf", multipartFile.getSize())
+                new DocumentEntity(currentId(), cleanTitle, key, multipartFile.getOriginalFilename(), "application/pdf", multipartFile.getSize())
         );
 
         eventPublisher.publishDocumentCreatedWKey(newDocument.getId(), key);
@@ -101,7 +101,7 @@ public class DefaultDocumentService implements DocumentService {
 
     @Override
     public List<Document> listAllDocuments() {
-        List<Document> documentList = documents.findAll(Sort.by("id")).stream().map(mapper::toDocument).toList();
+        List<Document> documentList = documents.findByOwnerIdOrderByIdAsc(currentId()).stream().map(mapper::toDocument).toList();
         logger.debug("Listed documents: count={}", documentList.size());
         return documentList;
     }
@@ -141,7 +141,7 @@ public class DefaultDocumentService implements DocumentService {
             throw new InvalidInputException("Document id must be positive");
         }
 
-        return documents.findById(documentId)
+        return documents.findByIdAndOwnerId(documentId, currentId())
                 .orElseThrow(() -> {
                     logger.debug("Getting document failed, cause: document id not found, got id: {}", documentId);
                     return new NotFoundException("Document not found");
@@ -155,7 +155,7 @@ public class DefaultDocumentService implements DocumentService {
         if (documentId == null || documentId <= 0) {
             throw new InvalidInputException("Document id must be positive");
         }
-        DocumentEntity document = documents.findForDeletion(documentId)
+        DocumentEntity document = documents.findOwnedForDeletion(documentId, currentId())
                 .orElseThrow(() -> new NotFoundException("Document not found"));
 
         String key = document.getObjectKey();
@@ -175,13 +175,17 @@ public class DefaultDocumentService implements DocumentService {
             return listAllDocuments();
         }
 
-        List<Long> matchingIds = elasticsearchClient.search(term);
+        List<Long> ownedIds = documents.findIdsByOwner(currentId());
+        if (ownedIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> matchingIds = elasticsearchClient.search(term, ownedIds);
 
         if (matchingIds.isEmpty()) {
             return List.of();
         }
 
-        var documentsById = documents.findAllById(matchingIds)
+        var documentsById = documents.findByIdInAndOwnerId(matchingIds, currentId())
                 .stream()
                 .collect(Collectors.toMap(
                         DocumentEntity::getId,

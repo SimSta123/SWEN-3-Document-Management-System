@@ -1,5 +1,7 @@
 package at.technikum.swen3.paperless.service;
 
+import static at.technikum.swen3.paperless.auth.LibraryUser.currentId;
+
 import at.technikum.swen3.paperless.model.DocumentEntity;
 import at.technikum.swen3.paperless.model.ProjectEntity;
 import at.technikum.swen3.paperless.model.ProjectSummaryStatus;
@@ -33,7 +35,7 @@ public class DefaultProjectSummaryService implements ProjectSummaryService {
     @Override
     @Transactional
     public void startSummary(long projectId) {
-        ProjectEntity project = projects.findForUpdate(projectId).orElseThrow(() -> new NotFoundException("Project not found"));
+        ProjectEntity project = projects.findOwnedForUpdate(projectId, currentId()).orElseThrow(() -> new NotFoundException("Project not found"));
 
         ProjectSummaryStatus status = project.getSummaryStatus();
         if (status == ProjectSummaryStatus.WAITING || status == ProjectSummaryStatus.QUEUED) {
@@ -78,7 +80,7 @@ public class DefaultProjectSummaryService implements ProjectSummaryService {
     @Override
     @Transactional(readOnly = true)
     public SummaryState getStatus(long projectId) {
-        ProjectEntity project = projects.findById(projectId).orElseThrow(() -> new NotFoundException("Project not found"));
+        ProjectEntity project = projects.findByIdAndOwnerId(projectId, currentId()).orElseThrow(() -> new NotFoundException("Project not found"));
 
         return toState(project, findProjectPdfs(projectId));
     }

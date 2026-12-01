@@ -3,8 +3,24 @@
 @projectId = 1
 @documentId = 1
 
+### Fetch CSRF token (keep session cookies enabled in your HTTP client)
+# @name csrf
+GET {{baseUrl}}/auth/csrf
+
+### Sign in with an account you created on the website
+POST {{baseUrl}}/auth/login
+X-CSRF-TOKEN: {{csrf.response.body.token}}
+Content-Type: application/x-www-form-urlencoded
+
+username={{username}}&password={{password}}
+
+### Fetch a fresh token after sign-in
+# @name signedIn
+GET {{baseUrl}}/auth/csrf
+
 ### Create a project (201)
 POST {{baseUrl}}/projects
+X-CSRF-TOKEN: {{signedIn.response.body.token}}
 Content-Type: application/json
 
 {"name":"SWEN3","description":"Course documents"}
@@ -14,6 +30,7 @@ GET {{baseUrl}}/projects
 
 ### Create a document metadata record, without uploading a file (201)
 POST {{baseUrl}}/documents
+X-CSRF-TOKEN: {{signedIn.response.body.token}}
 Content-Type: application/json
 
 {"title":"Sprint 1 notes"}
@@ -21,6 +38,7 @@ Content-Type: application/json
 ### Upload a PDF and publish its document-created message (201)
 # Replace ./notes.pdf with a local PDF. The title part is optional.
 POST {{baseUrl}}/documents
+X-CSRF-TOKEN: {{signedIn.response.body.token}}
 Content-Type: multipart/form-data; boundary=swen3-pdf-upload
 
 --swen3-pdf-upload
@@ -45,12 +63,14 @@ GET {{baseUrl}}/documents/9223372036854775807
 
 ### Assign the document; repeating this request does not duplicate it (200)
 PUT {{baseUrl}}/projects/{{projectId}}/documents/{{documentId}}
+X-CSRF-TOKEN: {{signedIn.response.body.token}}
 
 ### List the project's documents (200)
 GET {{baseUrl}}/projects/{{projectId}}/documents
 
 ### Reject a blank project name (400)
 POST {{baseUrl}}/projects
+X-CSRF-TOKEN: {{signedIn.response.body.token}}
 Content-Type: application/json
 
 {"name":" "}

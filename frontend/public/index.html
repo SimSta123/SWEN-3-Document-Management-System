@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Paperless</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="/account.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
-<body data-page="dashboard">
+<body hidden data-page="dashboard">
   <header class="app-header">
     <a class="brand" href="/"><svg class="brand-icon" aria-hidden="true"><use href="/icons.svg#brand"/></svg>Paperless</a>
     <form id="search-form" class="search" role="search">
@@ -19,7 +20,9 @@
       <svg class="icon" aria-hidden="true"><use href="/icons.svg#upload"/></svg>
       Upload PDF
     </button>
+    <button class="button quiet" type="button" id="logout">Sign out</button>
   </header>
+  <p id="account-status" role="status" class="account-feedback"></p>
 
   <div class="file-browser">
     <nav class="sidebar" aria-label="Document folders">

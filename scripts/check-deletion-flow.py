@@ -16,6 +16,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from library_session import LibrarySession
+
 
 api = os.environ.get("API_URL", "http://localhost:8081").rstrip("/")
 rabbit = os.environ.get("RABBITMQ_MANAGEMENT_URL", "http://127.0.0.1:15672").rstrip("/")
@@ -28,6 +30,9 @@ bucket = os.environ.get("STORAGE_BUCKET", "documents")
 elastic_password = os.environ.get("ELASTICSEARCH_PASSWORD") or os.environ["ELASTIC_PASSWORD"]
 
 
+library = LibrarySession(api)
+
+
 def auth(user, password):
     return "Basic " + base64.b64encode((user + ":" + password).encode()).decode()
 
@@ -36,7 +41,8 @@ def request(url, method="GET", body=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=35) as response:
+        opener = library.open if url.startswith(api + "/") else urllib.request.urlopen
+        with opener(req, timeout=35) as response:
             raw = response.read()
             return response.status, json.loads(raw) if raw else None
     except urllib.error.HTTPError as error:
@@ -90,7 +96,7 @@ def upload():
             'Content-Type: application/pdf\r\n\r\n').encode() + pdf() + f"\r\n--{boundary}--\r\n".encode()
     req = urllib.request.Request(api + "/documents", data=body,
                                  headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
-    with urllib.request.urlopen(req, timeout=35) as response:
+    with library.open(req, timeout=35) as response:
         assert response.status == 201
         doc = json.load(response)
     document_id = int(doc["id"])

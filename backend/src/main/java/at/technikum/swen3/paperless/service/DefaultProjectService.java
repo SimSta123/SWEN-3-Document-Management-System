@@ -1,5 +1,7 @@
 package at.technikum.swen3.paperless.service;
 
+import static at.technikum.swen3.paperless.auth.LibraryUser.currentId;
+
 import at.technikum.swen3.paperless.model.DocumentEntity;
 import at.technikum.swen3.paperless.model.ProjectEntity;
 import at.technikum.swen3.paperless.rabbitMQ.DocumentEventPublisher;
@@ -8,7 +10,6 @@ import at.technikum.swen3.paperless.repository.ProjectRepository;
 import at.technikum.swen3.paperless.service.mapping.ProjectMapper;
 import at.technikum.swen3.paperless.service.model.Document;
 import at.technikum.swen3.paperless.service.model.Project;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import at.technikum.swen3.paperless.service.exception.InvalidInputException;
@@ -54,7 +55,7 @@ public class DefaultProjectService implements ProjectService {
             throw new InvalidInputException("Project description must not exceed 2000 characters");
         }
 
-        ProjectEntity newProject = projects.save(new ProjectEntity(cleanName, cleanDescription));
+        ProjectEntity newProject = projects.save(new ProjectEntity(currentId(), cleanName, cleanDescription));
 
         logger.info("Created project :{}, description: {}, id: {}", newProject.getName(), newProject.getDescription(), newProject.getId());
 
@@ -63,7 +64,7 @@ public class DefaultProjectService implements ProjectService {
 
     @Override
     public List<Project> listProjects() {
-        List<Project> projectList =  projects.findAll(Sort.by("id")).stream().map(mapper::toProject).toList();
+        List<Project> projectList =  projects.findByOwnerIdOrderByIdAsc(currentId()).stream().map(mapper::toProject).toList();
         logger.debug("Listed projects: count={}", projectList.size());
         return projectList;
     }
@@ -76,12 +77,12 @@ public class DefaultProjectService implements ProjectService {
             throw new InvalidInputException("IDs must be positive");
         }
 
-        ProjectEntity project = projects.findById(projectId)
+        ProjectEntity project = projects.findByIdAndOwnerId(projectId, currentId())
                 .orElseThrow(() -> {
                     logger.debug("Assigning document failed: projectId={} not found, documentId={}", projectId, documentId);
                     return new NotFoundException("Project not found");
                 });
-        DocumentEntity document = documents.findById(documentId)
+        DocumentEntity document = documents.findByIdAndOwnerId(documentId, currentId())
                 .orElseThrow(() ->  {
                     logger.debug("Assigning document failed: documentId={} not found, projectId={}", documentId, projectId);
                     return new NotFoundException("Document not found");
@@ -103,7 +104,7 @@ public class DefaultProjectService implements ProjectService {
         if (documentId == null || documentId <= 0) {
             throw new InvalidInputException("Document id must be positive");
         }
-        if (documents.removeProject(documentId) == 0) {
+        if (documents.removeProject(documentId, currentId()) == 0) {
             throw new NotFoundException("Document not found");
         }
         logger.info("Unassigned documentId={}", documentId);
@@ -116,7 +117,7 @@ public class DefaultProjectService implements ProjectService {
             throw new InvalidInputException("Project id must be positive");
         }
 
-        if (!projects.existsById(projectId)) {
+        if (!projects.existsByIdAndOwnerId(projectId, currentId())) {
             logger.debug("listing documents failed, cause: project not found");
             throw new NotFoundException("Project not found");
         }
@@ -131,7 +132,7 @@ public class DefaultProjectService implements ProjectService {
     @Override
     @Transactional
     public void deleteProject(Long projectId) {
-        ProjectEntity project = projects.findById(projectId).orElseThrow(() -> new NotFoundException("Project not found"));
+        ProjectEntity project = projects.findByIdAndOwnerId(projectId, currentId()).orElseThrow(() -> new NotFoundException("Project not found"));
 
         for (DocumentEntity document : documents.findByProjectIdOrderByIdAsc(projectId)) {
             document.assignTo(null);

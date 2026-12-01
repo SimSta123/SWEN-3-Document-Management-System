@@ -40,7 +40,7 @@ a, button, input, textarea, summary { -webkit-tap-highlight-color: transparent; 
 
 .app-header {
   display: grid;
-  grid-template-columns: minmax(190px, 232px) minmax(0, 510px) auto;
+  grid-template-columns: minmax(190px, 232px) minmax(0, 510px) auto auto;
   align-items: center;
   gap: 18px;
   min-height: 68px;
@@ -376,7 +376,7 @@ dialog::backdrop { background: #152c2269; }
 dialog form { display: grid; gap: 8px; }
 dialog h2 { margin-bottom: 8px; }
 dialog label { font-size: 14px; font-weight: 650; }
-dialog input, dialog textarea {
+dialog input, dialog textarea, .account-panel input {
   width: 100%;
   min-width: 0;
   padding: 9px 10px;
@@ -493,4 +493,24 @@ dialog[data-busy] [data-close] { opacity: .5; cursor: default; }
   .file-link { min-height: 36px; }
   .button, .folder-link { min-height: 44px; }
   .button.icon-button { width: 44px; }
+}
+
+.account-panel {
+  width: min(26rem, calc(100% - 2rem));
+  margin: clamp(2rem, 9vh, 6rem) auto;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.account-panel h1 { margin-top: 0; }
+.account-panel form { display: grid; gap: .5rem; }
+.account-panel input { width: 100%; margin-bottom: .5rem; }
+.account-panel .button { width: 100%; min-height: 44px; margin-top: .5rem; }
+.account-feedback { color: var(--danger); }
+.account-feedback:empty { display: none; }
+#logout { justify-self: end; }
+[data-page="detail"] .app-header { grid-template-columns: 1fr auto; }
+@media (max-width: 720px) {
+  [data-page="dashboard"] .app-header { grid-template-columns: minmax(0, 1fr) auto auto; }
 }

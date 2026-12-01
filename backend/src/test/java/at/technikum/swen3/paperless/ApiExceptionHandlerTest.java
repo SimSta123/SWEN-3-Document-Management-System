@@ -16,7 +16,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.slf4j.Logger;
 import org.springframework.dao.*;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -34,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import at.technikum.swen3.paperless.rabbitMQ.DocumentEventPublisher;
 
-class ApiExceptionHandlerTest {
+class ApiExceptionHandlerTest extends AccountServiceTestSupport {
     private DocumentRepository documents;
     private MockMvc mvc;
 
@@ -55,7 +54,7 @@ class ApiExceptionHandlerTest {
 
     @Test
     void missingDocumentReturns404WithBusinessMessage() throws Exception {
-        when(documents.findById(42L)).thenReturn(Optional.empty());
+        when(documents.findByIdAndOwnerId(42L, 1L)).thenReturn(Optional.empty());
         mvc.perform(get("/documents/42")).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Document not found"));
     }
@@ -105,7 +104,7 @@ class ApiExceptionHandlerTest {
     @ParameterizedTest
     @MethodSource("failures")
     void repositoryFailuresReturnSafeErrors(RuntimeException failure, int expectedStatus) throws Exception {
-        when(documents.findAll(Sort.by("id"))).thenThrow(failure);
+        when(documents.findByOwnerIdOrderByIdAsc(1L)).thenThrow(failure);
         mvc.perform(get("/documents")).andExpect(status().is(expectedStatus))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(expectedStatus))

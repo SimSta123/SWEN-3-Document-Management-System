@@ -1,7 +1,8 @@
 // Fetch API: https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch
 // Use textContent for saved titles and project names, so they are displayed as text.
 async function api(path, options = {}) {
-  const response = await fetch(`/api${path}`, { ...options, signal: AbortSignal.timeout(10000) });
+  const response = await accountRequest(path, options);
+  if (response.status === 401) goToLogin();
   if (!response.ok) {
     const error = new Error("Request failed");
     error.status = response.status;
@@ -700,5 +701,8 @@ function startDetail() {
   loadDocument();
 }
 
-if (document.body.dataset.page === "dashboard") startDashboard();
-if (document.body.dataset.page === "detail") startDetail();
+enterLibrary().catch(() => {
+  const status = document.querySelector("#account-status");
+  status.textContent = "Could not open your library. Reload to try again.";
+  document.body.hidden = false;
+});

@@ -29,7 +29,7 @@ import static org.mockito.Mockito.*;
 import at.technikum.swen3.paperless.rabbitMQ.DocumentEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
-class DefaultDocumentServiceTest {
+class DefaultDocumentServiceTest extends AccountServiceTestSupport {
 
     @Mock
     private DocumentRepository documents;
@@ -57,7 +57,7 @@ class DefaultDocumentServiceTest {
     }
     @Test
     void createDocumentTrimsTitle() {
-        DocumentEntity saved = new DocumentEntity("Invoice");
+        DocumentEntity saved = new DocumentEntity(1L, "Invoice");
         Document expected = new Document(10L, "Invoice", null, null, false);
 
         when(documents.save(any(DocumentEntity.class))).thenReturn(saved);
@@ -100,7 +100,7 @@ class DefaultDocumentServiceTest {
 
     @Test
     void createDocumentAcceptsTitleWith255Characters() {
-        DocumentEntity saved = new DocumentEntity("a".repeat(255));
+        DocumentEntity saved = new DocumentEntity(1L, "a".repeat(255));
         Document expected = new Document(10L, "a".repeat(255), null, null, false);
 
         when(documents.save(any(DocumentEntity.class))).thenReturn(saved);
