@@ -30,6 +30,10 @@ public interface DocumentRepository extends JpaRepository<DocumentEntity, Long> 
     @Query("update DocumentEntity d set d.project = null where d.id = :id and d.ownerId = :ownerId")
     int removeProject(long id, long ownerId);
 
+    @Modifying
+    @Query("update DocumentEntity d set d.project = null where d.project.id = :projectId and d.ownerId = :ownerId")
+    void unassignAllInProject(long projectId, long ownerId);
+
     // The worker takes the same row lock while writing an OCR result to Elasticsearch.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from DocumentEntity d where d.id = :id")

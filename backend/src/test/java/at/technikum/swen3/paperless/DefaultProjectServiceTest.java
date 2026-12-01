@@ -61,7 +61,7 @@ class DefaultProjectServiceTest extends AccountServiceTestSupport {
     @Test
     void createProjectTrimsNameAndDescription() {
         ProjectEntity saved = new ProjectEntity(1L, "University", "Course documents");
-        Project expected = new Project(1L, "University", "Course documents");
+        Project expected = new Project(1L, "University", "Course documents", null);
 
         when(projects.save(any(ProjectEntity.class))).thenReturn(saved);
         when(mapper.toProject(saved)).thenReturn(expected);
@@ -79,7 +79,7 @@ class DefaultProjectServiceTest extends AccountServiceTestSupport {
     @Test
     void createProjectConvertsNullDescriptionToEmptyString() {
         ProjectEntity saved = new ProjectEntity(1L, "University", "");
-        Project expected = new Project(1L, "University", "");
+        Project expected = new Project(1L, "University", "", null);
 
         when(projects.save(any(ProjectEntity.class))).thenReturn(saved);
         when(mapper.toProject(saved)).thenReturn(expected);
@@ -131,7 +131,7 @@ class DefaultProjectServiceTest extends AccountServiceTestSupport {
     @Test
     void createProjectAcceptsLimitLengthNameAndDescription() {
         ProjectEntity saved = new ProjectEntity(1L, "a".repeat(200), "a".repeat(2000));
-        Project expected = new Project(1L, "a".repeat(200), "a".repeat(2000));
+        Project expected = new Project(1L, "a".repeat(200), "a".repeat(2000), null);
 
         when(projects.save(any(ProjectEntity.class))).thenReturn(saved);
         when(mapper.toProject(saved)).thenReturn(expected);
@@ -150,8 +150,8 @@ class DefaultProjectServiceTest extends AccountServiceTestSupport {
     void listProjectsRequestsIdSortingAndMapsResults() {
         ProjectEntity first = new ProjectEntity(1L, "First", "");
         ProjectEntity second = new ProjectEntity(1L, "Second", "");
-        Project firstResult = new Project(1L, "First", "");
-        Project secondResult = new Project(2L, "Second", "");
+        Project firstResult = new Project(1L, "First", "", null);
+        Project secondResult = new Project(2L, "Second", "", null);
 
         when(projects.findByOwnerIdOrderByIdAsc(1L)).thenReturn(List.of(first, second));
         when(mapper.toProject(first)).thenReturn(firstResult);

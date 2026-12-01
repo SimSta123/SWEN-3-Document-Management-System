@@ -6,6 +6,8 @@ import java.util.List;
 
 public interface ProjectService {
     Project createProject(String name, String description);
+    Project createProject(String name, String description, Long parentId);
+    Project moveProject(long projectId, Long parentId);
     List<Project> listProjects();
     Document assignDocument(Long projectId, Long documentId);
     void unassignDocument(Long documentId);

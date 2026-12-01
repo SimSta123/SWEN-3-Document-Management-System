@@ -16,11 +16,14 @@ import at.technikum.swen3.paperless.service.exception.InvalidInputException;
 import at.technikum.swen3.paperless.service.exception.NotFoundException;
 import org.slf4j.Logger;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional(readOnly = true)
 public class DefaultProjectService implements ProjectService {
+    private static final int MAX_SUBPROJECT_LEVELS = 2;
     private final ProjectRepository projects;
     private final DocumentRepository documents;
     private final ProjectMapper mapper;
@@ -36,6 +39,12 @@ public class DefaultProjectService implements ProjectService {
     @Override
     @Transactional
     public Project createProject(String name, String description) {
+        return createProject(name, description, null);
+    }
+
+    @Override
+    @Transactional
+    public Project createProject(String name, String description, Long parentId) {
         if (name == null || name.isBlank()) {
             logger.debug("Creating project failed, cause: empty name");
             throw new InvalidInputException("Project name must not be blank");
@@ -55,11 +64,55 @@ public class DefaultProjectService implements ProjectService {
             throw new InvalidInputException("Project description must not exceed 2000 characters");
         }
 
-        ProjectEntity newProject = projects.save(new ProjectEntity(currentId(), cleanName, cleanDescription));
+        ProjectEntity project = new ProjectEntity(currentId(), cleanName, cleanDescription);
+        if (parentId != null) {
+            var tree = lockAndReadHierarchy();
+            validateAncestors(null, parentId, tree);
+            project.setParentId(parentId);
+        }
+        ProjectEntity newProject = projects.save(project);
 
         logger.info("Created project :{}, description: {}, id: {}", newProject.getName(), newProject.getDescription(), newProject.getId());
 
         return mapper.toProject(newProject);
+    }
+
+    @Override
+    @Transactional
+    public Project moveProject(long projectId, Long parentId) {
+        var tree = lockAndReadHierarchy();
+        var project = tree.get(projectId);
+        if (project == null) throw new NotFoundException("Project not found");
+        validateAncestors(projectId, parentId, tree);
+        project.setParentId(parentId);
+        // Validate descendants against the proposed tree before committing the move.
+        for (var node : tree.values()) {
+            validateAncestors(node.getId(), node.getParentId(), tree);
+        }
+        return mapper.toProject(project);
+    }
+
+    private Map<Long, ProjectEntity> lockAndReadHierarchy() {
+        long ownerId = currentId();
+        projects.lockHierarchy(ownerId);
+        Map<Long, ProjectEntity> tree = new HashMap<>();
+        for (var project : projects.findByOwnerIdOrderByIdAsc(ownerId)) {
+            tree.put(project.getId(), project);
+        }
+        return tree;
+    }
+
+    private void validateAncestors(Long projectId, Long parentId, Map<Long, ProjectEntity> tree) {
+        int depth = 0;
+        while (parentId != null) {
+            var parent = tree.get(parentId);
+            if (parent == null) throw new NotFoundException("Parent project not found");
+            if (parentId.equals(projectId)) throw new InvalidInputException("A project cannot contain itself");
+            if (++depth > MAX_SUBPROJECT_LEVELS) {
+                throw new InvalidInputException("Projects can have at most two levels of subprojects");
+            }
+            parentId = parent.getParentId();
+        }
     }
 
     @Override
@@ -132,11 +185,15 @@ public class DefaultProjectService implements ProjectService {
     @Override
     @Transactional
     public void deleteProject(Long projectId) {
-        ProjectEntity project = projects.findByIdAndOwnerId(projectId, currentId()).orElseThrow(() -> new NotFoundException("Project not found"));
-
-        for (DocumentEntity document : documents.findByProjectIdOrderByIdAsc(projectId)) {
-            document.assignTo(null);
+        long ownerId = currentId();
+        projects.lockHierarchy(ownerId);
+        ProjectEntity project = projects.findOwnedForUpdate(projectId, ownerId)
+                .orElseThrow(() -> new NotFoundException("Project not found"));
+        for (var child : projects.findByOwnerIdAndParentId(ownerId, projectId)) {
+            child.setParentId(project.getParentId());
         }
+
+        documents.unassignAllInProject(projectId, ownerId);
 
         projects.delete(project);
     }

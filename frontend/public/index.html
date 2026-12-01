@@ -50,6 +50,7 @@
           <button id="refresh" class="button quiet icon-button" type="button" aria-label="Refresh documents" title="Refresh documents">
             <svg class="icon" aria-hidden="true"><use href="/icons.svg#refresh"/></svg>
           </button>
+          <button id="open-project-move" class="button quiet" type="button" hidden>Move project</button>
           <button id="delete-project" class="button quiet danger" type="button" hidden>Delete project</button>
         </div>
       </div>
@@ -97,12 +98,28 @@
       <h2 id="project-title">New project</h2>
       <label for="project-name">Name</label>
       <input id="project-name" name="name" maxlength="200" required>
+      <label for="project-parent">Parent project</label>
+      <select id="project-parent"></select>
       <label for="project-description">Description (optional)</label>
       <textarea id="project-description" name="description" maxlength="2000" rows="3"></textarea>
       <p id="project-status" class="message" role="status" hidden></p>
       <div class="dialog-actions">
         <button class="button quiet" type="button" data-close>Cancel</button>
         <button id="create-project" class="button primary" type="submit">Create project</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="project-move-dialog" aria-labelledby="project-move-title">
+    <form id="project-move-form">
+      <h2 id="project-move-title">Move project</h2>
+      <p class="muted" id="project-move-path"></p>
+      <label for="project-move-parent">Parent project</label>
+      <select id="project-move-parent"></select>
+      <p id="project-move-status" class="message" role="status" hidden></p>
+      <div class="dialog-actions">
+        <button class="button quiet" type="button" data-close>Cancel</button>
+        <button class="button primary" type="submit">Move</button>
       </div>
     </form>
   </dialog>

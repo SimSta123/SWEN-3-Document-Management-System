@@ -207,6 +207,26 @@ function showDragPreview(transfer, glyph, title) {
   requestAnimationFrame(() => card.remove());
 }
 
+// Keep the full path and ancestor IDs together for navigation and destination pickers.
+function projectHierarchy(records) {
+  const children = new Map();
+  for (const project of records) {
+    const parent = project.parentId ?? null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(project);
+  }
+  const ordered = [];
+  function visit(parent, ancestors, prefix) {
+    for (const project of children.get(parent) ?? []) {
+      const path = prefix ? prefix + " › " + project.name : project.name;
+      ordered.push({ ...project, path, ancestors, hasChildren: children.has(project.id) });
+      visit(project.id, [...ancestors, project.id], path);
+    }
+  }
+  visit(null, [], "");
+  return ordered;
+}
+
 function startDashboard() {
   const libraryLinks = document.querySelector("#library-links");
   const projectLinks = document.querySelector("#project-links");
@@ -240,6 +260,29 @@ function startDashboard() {
   let moving = false;
   const unassignedFolder = { id: null, name: "Unassigned" };
   let projectsLoaded = false;
+  const collapseKey = "paperless.collapsedProjects";
+  let collapsed = new Set();
+  try {
+    collapsed = new Set(JSON.parse(sessionStorage.getItem(collapseKey) ?? "[]"));
+  } catch { /* The tree also works without browser storage. */ }
+  let revealedProject;
+  const projectMoveButton = document.querySelector("#open-project-move");
+  const projectMoveDialog = document.querySelector("#project-move-dialog");
+  const moveParent = document.querySelector("#project-move-parent");
+  const createParent = document.querySelector("#project-parent");
+
+  function parentOptions(select, movingProject, defaultId) {
+    const maxSubprojectLevels = 2;
+    const branchHeight = movingProject ? projects.reduce((height, project) => {
+      const index = project.ancestors.indexOf(movingProject.id);
+      return index < 0 ? height : Math.max(height, project.ancestors.length - index);
+    }, 0) : 0;
+    const eligible = projects.filter(project =>
+      project.ancestors.length + 1 + branchHeight <= maxSubprojectLevels &&
+      project.id !== movingProject?.id && !project.ancestors.includes(movingProject?.id));
+    select.replaceChildren(new Option("Top level", ""), ...eligible.map(p => new Option(p.path, p.id)));
+    select.value = eligible.some(p => p.id === defaultId) ? String(defaultId) : "";
+  }
 
   function destinations() {
     return [unassignedFolder, ...projects];
@@ -309,11 +352,45 @@ function startDashboard() {
       unassignedLink,
     );
     projectLinks.replaceChildren();
+    const groups = new Map([[null, projectLinks]]);
+    const selected = projects.find(p => String(p.id) === view);
+    if (selected && revealedProject !== selected.id) {
+      selected.ancestors.forEach(id => collapsed.delete(id));
+    }
+    revealedProject = selected?.id;
     for (const project of projects) {
       const count = allRecords.filter(record => record.projectId === project.id).length;
       const link = folderLink(project.name, project.id, count, projectIcon(project.id));
       enableDrop(link, project);
-      projectLinks.append(link);
+      const group = groups.get(project.parentId ?? null);
+      const row = document.createElement("div");
+      row.className = "project-tree-row";
+      row.append(link);
+      group.append(row);
+      if (project.hasChildren) {
+        const children = document.createElement("div");
+        children.className = "project-children";
+        children.id = "children-" + project.id;
+        groups.set(project.id, children);
+        group.append(children);
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "project-disclosure";
+        toggle.setAttribute("aria-controls", children.id);
+        function setCollapsed(value) {
+          children.hidden = value;
+          toggle.setAttribute("aria-expanded", String(!value));
+          toggle.setAttribute("aria-label", (value ? "Expand " : "Collapse ") + project.name);
+        }
+        setCollapsed(collapsed.has(project.id));
+        toggle.addEventListener("click", () => {
+          if (children.hidden) collapsed.delete(project.id);
+          else collapsed.add(project.id);
+          try { sessionStorage.setItem(collapseKey, JSON.stringify([...collapsed])); } catch { /* Optional. */ }
+          setCollapsed(collapsed.has(project.id));
+        });
+        row.prepend(toggle);
+      }
     }
   }
 
@@ -338,7 +415,7 @@ function startDashboard() {
   }
 
   function folderName(record) {
-    return projects.find(project => project.id === record.projectId)?.name ?? unassignedFolder.name;
+    return projects.find(project => project.id === record.projectId)?.path ?? unassignedFolder.name;
   }
 
   const listBadges = new Map();
@@ -430,6 +507,7 @@ function startDashboard() {
     const countLabel = term ? "search result" : "document";
     count.textContent = visible.length + " " + countLabel + (visible.length === 1 ? "" : "s");
     deleteProjectButton.hidden = !selected;
+    projectMoveButton.hidden = !selected;
 
     renderFiles(visible);
     document.querySelector("#document-list").hidden = !visible.length;
@@ -451,7 +529,7 @@ function startDashboard() {
         term ? api("/documents?search=" + encodeURIComponent(term)) : allDocuments,
       ]);
       if (version !== loadVersion) return;
-      projects = fetchedProjects;
+      projects = projectHierarchy(fetchedProjects);
       projectsLoaded = true;
       renderLibrary(allRecords, records);
       return true;
@@ -477,7 +555,7 @@ function startDashboard() {
       button.className = "folder-link";
       const label = document.createElement("span");
       label.className = "folder-name";
-      label.textContent = folder.name;
+      label.textContent = folder.path ?? folder.name;
       button.append(projectIcon(folder.id), label);
       if (folder.id === (record.projectId ?? null)) {
         button.disabled = true;
@@ -506,7 +584,7 @@ function startDashboard() {
         await api("/projects/" + folder.id + "/documents/" + record.id, { method: "PUT" });
       }
       const loaded = await loadLibrary();
-      if (loaded) showMessage(libraryStatus, "Moved to " + folder.name + ".", "success");
+      if (loaded) showMessage(libraryStatus, "Moved to " + (folder.path ?? folder.name) + ".", "success");
       if (fromDialog) {
         moveDialog.close();
         document.querySelector("#library-title").focus({ preventScroll: true });
@@ -539,7 +617,7 @@ function startDashboard() {
     if (!projectsLoaded && !await loadLibrary()) return;
     if (uploadDialog.open) return;
     uploadForm.reset();
-    uploadDestination.replaceChildren(...destinations().map(folder => new Option(folder.name, folder.id ?? "")));
+    uploadDestination.replaceChildren(...destinations().map(folder => new Option(folder.path ?? folder.name, folder.id ?? "")));
     uploadDestination.value = projects.some(project => String(project.id) === view) ? view : "";
     updateFilePicker();
     uploadDialog.showModal();
@@ -569,7 +647,11 @@ function startDashboard() {
   pdfInput.addEventListener("change", updateFilePicker);
   document.querySelector("#open-upload").addEventListener("click", openUpload);
   document.querySelector("#empty-upload").addEventListener("click", openUpload);
-  document.querySelector("#open-project").addEventListener("click", () => {
+  document.querySelector("#open-project").addEventListener("click", async () => {
+    if (!projectsLoaded && !await loadLibrary()) return;
+    const selected = projects.find(p => String(p.id) === view);
+    parentOptions(createParent, null, selected?.id);
+    if (selected?.parentId && !createParent.value) createParent.value = String(selected.parentId);
     showMessage(projectStatus, "");
     projectDialog.showModal();
   });
@@ -698,7 +780,7 @@ function startDashboard() {
       const project = await api("/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description }),
+        body: JSON.stringify({ name, description, parentId: Number(createParent.value) || null }),
       });
       projectForm.reset();
       projectDialog.close();
@@ -712,15 +794,53 @@ function startDashboard() {
     }
   });
 
+  const projectMoveForm = document.querySelector("#project-move-form");
+  const projectMoveStatus = document.querySelector("#project-move-status");
+  const submitMove = projectMoveForm.querySelector('[type="submit"]');
+  projectMoveButton.addEventListener("click", () => {
+    const project = projects.find(p => String(p.id) === view);
+    if (!project) return;
+    parentOptions(moveParent, project, project.parentId);
+    document.querySelector("#project-move-path").textContent = project.path;
+    showMessage(projectMoveStatus, "");
+    submitMove.disabled = true;
+    projectMoveDialog.showModal();
+  });
+  moveParent.addEventListener("change", () => {
+    const project = projects.find(p => String(p.id) === view);
+    submitMove.disabled = !project || moveParent.value === String(project.parentId ?? "");
+  });
+  projectMoveForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submitMove.disabled) return;
+    const parentId = moveParent.value;
+    const path = "/projects/" + view + "/parent";
+    submitMove.disabled = moveParent.disabled = true;
+    projectMoveDialog.setAttribute("data-busy", "");
+    try {
+      await api(parentId ? path + "/" + parentId : path, { method: parentId ? "PUT" : "DELETE" });
+      projectMoveDialog.close();
+      revealedProject = undefined;
+      if (await loadLibrary()) showMessage(libraryStatus, "Project moved.", "success");
+    } catch (error) {
+      showMessage(projectMoveStatus, requestError(error, "Could not move this branch. Refresh the library to check its destinations."), "error");
+    } finally {
+      submitMove.disabled = moveParent.disabled = false;
+      projectMoveDialog.removeAttribute("data-busy");
+    }
+  });
+
   deleteProjectButton.addEventListener("click", async () => {
     const project = projects.find(item => String(item.id) === view);
-    if (!project || !window.confirm("Delete " + project.name + "? Its documents will become unassigned.")) return;
+    if (!project) return;
+    const promotion = project.hasChildren ? " Its subprojects will move up one level with their documents." : "";
+    if (!window.confirm("Delete " + project.path + "? Its directly filed documents will move to Unassigned." + promotion)) return;
     deleteProjectButton.disabled = true;
     try {
       await api("/projects/" + project.id, { method: "DELETE" });
       try { localStorage.removeItem(projectEmojiKey(project.id)); } catch { /* Browser storage is optional. */ }
-      selectView("all");
-      if (await loadLibrary()) showMessage(libraryStatus, "Project deleted. Its documents are now unassigned.", "success");
+      selectView(String(project.parentId ?? "all"));
+      if (await loadLibrary()) showMessage(libraryStatus, "Project deleted.", "success");
     } catch (error) {
       showMessage(libraryStatus, requestError(error, "Could not confirm project deletion. Refresh before retrying."), "error");
     } finally {
@@ -818,7 +938,7 @@ function startDetail() {
         // Show the document even if the optional project-name lookup fails.
         try {
           const projects = await api("/projects");
-          projectName = projects.find(project => project.id === record.projectId)?.name ?? projectName;
+          projectName = projectHierarchy(projects).find(project => project.id === record.projectId)?.path ?? projectName;
         } catch { /* Keep the saved project ID as a fallback. */ }
       }
       heading.textContent = record.title;

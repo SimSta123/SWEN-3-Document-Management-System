@@ -5,6 +5,7 @@ import at.technikum.swen3.paperless.service.model.Document;
 import at.technikum.swen3.paperless.service.model.Project;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -24,14 +25,24 @@ public class ProjectController {
         this.projectSummaries = projectSummaries;
     }
 
-    public record CreateProjectRequest(@NotBlank @Size(max = 200) String name, @Size(max = 2000) String description) {}
+    public record CreateProjectRequest(@NotBlank @Size(max = 200) String name, @Size(max = 2000) String description, @Positive Long parentId) {}
 
     @PostMapping("/projects")
     @ResponseStatus(HttpStatus.CREATED)
     public Project createProject(@Valid @RequestBody CreateProjectRequest request, HttpServletRequest httpRequest) {
         httpRequest.setAttribute("logMessage", "Requesting to create project with name: %s, description: %s".formatted(request.name(), request.description()));
 
-        return service.createProject(request.name(), request.description());
+        return service.createProject(request.name(), request.description(), request.parentId());
+    }
+
+    @PutMapping("/projects/{projectId}/parent/{parentId}")
+    public Project moveProject(@PathVariable long projectId, @PathVariable long parentId) {
+        return service.moveProject(projectId, parentId);
+    }
+
+    @DeleteMapping("/projects/{projectId}/parent")
+    public Project moveToTopLevel(@PathVariable long projectId) {
+        return service.moveProject(projectId, null);
     }
 
     @GetMapping("/projects")

@@ -1,11 +1,13 @@
 package at.technikum.swen3.paperless.model;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.util.UUID;
 
+@DynamicUpdate
 @Entity
 @Table(name = "projects")
 public class ProjectEntity {
@@ -15,6 +17,9 @@ public class ProjectEntity {
 
     @Column(name = "owner_id", updatable = false)
     private Long ownerId;
+
+    @Column(name = "parent_id")
+    private Long parentId;
 
     @Column(nullable = false, length = 200)
     private String name;
@@ -42,6 +47,8 @@ public class ProjectEntity {
     }
 
     public Long getId() { return id; }
+    public Long getParentId() { return parentId; }
+    public void setParentId(Long parentId) { this.parentId = parentId; }
     public String getName() { return name; }
     public String getDescription() { return description; }
 

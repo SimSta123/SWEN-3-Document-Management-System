@@ -14,6 +14,12 @@ public interface ProjectRepository extends JpaRepository<ProjectEntity, Long> {
     List<ProjectEntity> findByOwnerIdOrderByIdAsc(long ownerId);
     Optional<ProjectEntity> findByIdAndOwnerId(long id, long ownerId);
 
+    // Serialize tree edits for one account before reading its hierarchy.
+    @Query(value = "select id from accounts where id = :ownerId for update", nativeQuery = true)
+    long lockHierarchy(long ownerId);
+
+    List<ProjectEntity> findByOwnerIdAndParentId(long ownerId, long parentId);
+
     boolean existsByIdAndOwnerId(long id, long ownerId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

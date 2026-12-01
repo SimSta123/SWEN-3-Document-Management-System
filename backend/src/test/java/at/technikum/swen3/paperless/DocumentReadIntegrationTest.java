@@ -89,7 +89,7 @@ class DocumentReadIntegrationTest {
     @BeforeEach
     void clearRecords() throws Exception {
         documents.deleteAll();
-        projects.deleteAll();
+        projects.deleteAllInBatch();
         db.update("DELETE FROM accounts");
         newBrowser();
         registerAndLogin("reviewer");
@@ -182,6 +182,47 @@ class DocumentReadIntegrationTest {
         assertThat(request("DELETE", "/documents/0/project", null).statusCode()).isEqualTo(400);
         assertThat(request("DELETE", "/documents/9223372036854775807/project", null).statusCode())
                 .isEqualTo(404);
+    }
+
+    @Test
+    void movingBranchesEnforcesTwoSubprojectLevelsAndRejectsCycles() throws Exception {
+        var root = service.createProject("University", "");
+        var other = service.createProject("Archive", "");
+        var semester = service.createProject("Semester", "", root.id());
+        var course = service.createProject("Course", "", semester.id());
+        String path = "/projects/" + semester.id() + "/parent";
+        assertThat(request("POST", "/projects", "{\"name\":\"Too deep\",\"parentId\":" + course.id() + "}")
+                .statusCode()).isEqualTo(400);
+        assertThat(request("PUT", path + "/" + course.id(), null).statusCode()).isEqualTo(400);
+        assertThat(request("PUT", path + "/" + semester.id(), null).statusCode()).isEqualTo(400);
+        assertThat(request("PUT", "/projects/" + root.id() + "/parent/" + other.id(), null).statusCode()).isEqualTo(400);
+        assertThat(projects.findById(root.id()).orElseThrow().getParentId()).isNull();
+        assertThat(request("DELETE", path, null).statusCode()).isEqualTo(200);
+        assertThat(projects.findById(semester.id()).orElseThrow().getParentId()).isNull();
+        assertThat(request("PUT", path + "/" + other.id(), null).statusCode()).isEqualTo(200);
+        assertThat(projects.findById(semester.id()).orElseThrow().getParentId()).isEqualTo(other.id());
+        assertThat(projects.findById(course.id()).orElseThrow().getParentId()).isEqualTo(semester.id());
+    }
+
+    @Test
+    void deletingParentPromotesOnlyItsChildrenAndUnassignsOnlyItsOwnDocuments() throws Exception {
+        var root = service.createProject("University", "");
+        var created = request("POST", "/projects", "{\"name\":\"Semester\",\"parentId\":" + root.id() + "}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        var semester = JsonMapper.builder().build().readTree(created.body());
+        assertThat(semester.get("parentId").asLong()).isEqualTo(root.id());
+        long semesterId = semester.get("id").asLong();
+        var course = service.createProject("Course", "", semesterId);
+        long directPdf = addPdfToProject(semesterId, "Semester notes");
+        long nestedPdf = addPdfToProject(course.id(), "Course notes");
+        assertThat(request("GET", "/projects/" + root.id() + "/documents", null).body()).isEqualTo("[]");
+        assertThat(request("GET", "/projects/" + root.id() + "/summary", null).body()).contains("\"totalDocuments\":0");
+        assertThat(request("DELETE", "/projects/" + semesterId, null).statusCode()).isEqualTo(204);
+        assertThat(projects.findById(course.id()).orElseThrow().getParentId()).isEqualTo(root.id());
+        assertThat(request("GET", "/documents/" + directPdf, null).body()).contains("\"projectId\":null");
+        assertThat(request("DELETE", "/projects/" + root.id(), null).statusCode()).isEqualTo(204);
+        assertThat(projects.findById(course.id()).orElseThrow().getParentId()).isNull();
+        assertThat(request("GET", "/documents/" + nestedPdf, null).body()).contains("\"projectId\":" + course.id());
     }
 
     @Test
@@ -339,6 +380,10 @@ class DocumentReadIntegrationTest {
         var ownDocument = json.readTree(request("POST", "/documents", "{\"title\":\"Second file\"}").body()).get("id").asLong();
         assertThat(request("PUT", "/projects/" + ownProject + file, null).statusCode()).isEqualTo(404);
         assertThat(request("PUT", folder + "/documents/" + ownDocument, null).statusCode()).isEqualTo(404);
+        assertThat(request("PUT", "/projects/" + ownProject + "/parent/" + privateProject.id(), null).statusCode()).isEqualTo(404);
+        assertThat(request("DELETE", folder + "/parent", null).statusCode()).isEqualTo(404);
+        assertThat(request("POST", "/projects", "{\"name\":\"Foreign parent\",\"parentId\":" + privateProject.id() + "}")
+                .statusCode()).isEqualTo(404);
         when(elasticsearch.search("file", java.util.List.of(ownDocument)))
                 .thenReturn(java.util.List.of(privateDocument.id(), ownDocument));
         assertThat(request("GET", "/documents?search=file", null).body()).contains("Second file").doesNotContain("Private file");

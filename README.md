@@ -74,7 +74,9 @@ The table below uses the backend paths. When calling through nginx, add `/api`, 
 
 | Method | Endpoint | Action |
 | --- | --- | --- |
-| POST | `/projects` | Create a project |
+| POST | `/projects` | Create a project with an optional `parentId` |
+| PUT | `/projects/{projectId}/parent/{parentId}` | Move a project and its branch under an owned project |
+| DELETE | `/projects/{projectId}/parent` | Move a project and its branch to the top level |
 | GET | `/projects` | List projects |
 | POST | `/projects/{projectId}/summary` | Start generating a project summary |
 | GET | `/projects/{projectId}/summary` | Read the project summary and its status |
@@ -101,6 +103,12 @@ Passwords use salted PBKDF2 hashes. Spring Security manages a server-side sessio
 For API clients, keep a cookie jar across requests. Read `GET /auth/csrf` and send its `token` in the `X-CSRF-TOKEN` header for writes. Register via JSON at `POST /auth/register`, then send URL-encoded `username` and `password` to `POST /auth/login`. Fetch a fresh token after login. `GET /auth/me` shows the session username, and `POST /auth/logout` ends the session. Use the website's `/api` prefix when going through nginx.
 
 Each new project and document belongs to a numeric account ID. The course demo starts with a fresh database. If you reuse an older database, its pre-account records stay outside every user library.
+
+### Organize projects
+
+A top-level project can have children and grandchildren. Select a parent when creating a project, or use **Move project** to move an existing branch. Only destinations that fit the whole branch appear. The sidebar arrows expand and collapse branches. Upload and document-move destinations show full paths.
+
+Each project lists and summarizes its own PDFs. Deleting a project moves its directly filed documents to Unassigned and promotes its children one level, keeping their branches and documents together.
 
 ### Upload a PDF
 
