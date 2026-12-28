@@ -34,6 +34,7 @@ jobs:
           path: |
             backend/target/surefire-reports/
             backend/target/site/jacoco/
+
   compose:
     runs-on: ubuntu-latest
     env:
@@ -45,42 +46,111 @@ jobs:
       RUSTFS_SECRET_KEY: ci-password
       ELASTIC_PASSWORD: ci-only-elasticsearch-password
       KIBANA_PASSWORD: ci-only-kibana-service-password
+      ACCESS_LOG_CRON: "*/5 * * * * *"
     steps:
       - uses: actions/checkout@v4
+
+      - name: Prepare access log samples
+        run: |
+          install -d -m 0777 access-log-data/incoming access-log-data/archive
+          cp access-log-worker/examples/access-partner-a.xml \
+             access-log-worker/examples/access-partner-a-evt-1002.xml \
+             access-log-data/incoming/
+
       - name: Start full stack
         run: docker compose up --build --detach --wait --wait-timeout 360
+
+      - name: Check access log import
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for attempt in {1..45}; do
+            archived_1001=(access-log-data/archive/*-access-partner-a.xml)
+            archived_1002=(access-log-data/archive/*-access-partner-a-evt-1002.xml)
+            if (( ${#archived_1001[@]} == 1 && ${#archived_1002[@]} == 1 )); then
+              break
+            fi
+            sleep 2
+          done
+
+          if (( ${#archived_1001[@]} != 1 || ${#archived_1002[@]} != 1 )); then
+            echo "Expected both XML files in access-log-data/archive."
+            exit 1
+          fi
+
+          cmp access-log-worker/examples/access-partner-a.xml "${archived_1001[0]}"
+          cmp access-log-worker/examples/access-partner-a-evt-1002.xml "${archived_1002[0]}"
+          test ! -e access-log-data/incoming/access-partner-a.xml
+          test ! -e access-log-data/incoming/access-partner-a-evt-1002.xml
+
+          rows=$(docker compose exec -T database \
+            psql -X -U paperless -d paperless -At -v ON_ERROR_STOP=1 \
+            -c "SELECT source, event_id, action
+                FROM access_import.access_logs
+                WHERE source = 'partner-a'
+                  AND event_id IN ('evt-1001', 'evt-1002')
+                ORDER BY event_id;")
+
+          expected=$'partner-a|evt-1001|READ\npartner-a|evt-1002|DOWNLOAD'
+          if [[ "$rows" != "$expected" ]]; then
+            printf 'Unexpected access log rows:\n%s\n' "$rows"
+            exit 1
+          fi
+
       - name: Check frontend and database-backed health route
         run: |
           curl --fail --retry 5 --retry-delay 2 http://localhost:8088/ -o /tmp/paperless.html
           grep -q 'id="upload-form"' /tmp/paperless.html
           curl --fail http://localhost:8088/api/health | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "UP"'
-          curl --fail --silent http://localhost:8088/api/documents | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
-          curl --fail --silent -H 'Content-Type: application/json' -d '{"title":"CI document"}' http://localhost:8088/api/documents -o /tmp/created-document.json
-          document_id=$(python3 -c 'import json; print(json.load(open("/tmp/created-document.json"))["id"])')
-          curl --fail --silent "http://localhost:8088/api/documents/$document_id" | python3 -c 'import json,sys; doc=json.load(sys.stdin); assert doc["title"] == "CI document" and doc["projectId"] is None'
-          curl --fail --silent "http://localhost:8088/document.html?id=$document_id" -o /tmp/paperless-detail.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8088/api/documents)" = 401
+          PYTHONPATH=scripts python3 - <<'PY'
+          import json
+          from urllib.request import Request
+          from library_session import LibrarySession
+          api = "http://localhost:8088/api"
+          session = LibrarySession(api)
+          with session.open(Request(api + "/documents")) as response:
+              assert json.load(response) == []
+          with session.open(Request(api + "/documents", b'{"title":"CI document"}', {"Content-Type": "application/json"})) as response:
+              document_id = json.load(response)["id"]
+          with session.open(Request(f"{api}/documents/{document_id}")) as response:
+              document = json.load(response)
+              assert document["title"] == "CI document" and document["projectId"] is None
+          PY
+          curl --fail --silent "http://localhost:8088/document.html" -o /tmp/paperless-detail.html
           grep -q 'id="document-details"' /tmp/paperless-detail.html
+
       - name: Check OCR worker
         run: python3 scripts/check-ocr-worker.py
+
       - name: Check PDF storage and OCR result
         env:
           API_URL: http://localhost:8088/api
           ELASTICSEARCH_PASSWORD: ${{ env.ELASTIC_PASSWORD }}
         run: python3 scripts/check-ocr-flow.py
+
       - name: Check ELK connections
         run: python3 scripts/check-elk.py
+
       - name: Check deletion with queued and running OCR
         env:
           API_URL: http://localhost:8088/api
         run: python3 scripts/check-deletion-flow.py
+
       - name: Check deletion locks against PostgreSQL
         run: |
           docker compose exec -T database createdb -U paperless lifecycle_test
           docker build --target build -t paperless-worker-lock-tests ocr-worker
-          docker run --rm --network swen3-paperless_default paperless-worker-lock-tests mvn --batch-mode --no-transfer-progress -Dtest=DocumentLifecycleTest -Dlifecycle.test.url=jdbc:postgresql://database:5432/lifecycle_test -Dlifecycle.test.user=paperless -Dlifecycle.test.password="$POSTGRES_PASSWORD" test
+          docker run --rm --network swen3-paperless_default paperless-worker-lock-tests \
+            mvn --batch-mode --no-transfer-progress -Dtest=DocumentLifecycleTest \
+            -Dlifecycle.test.url=jdbc:postgresql://database:5432/lifecycle_test \
+            -Dlifecycle.test.user=paperless \
+            -Dlifecycle.test.password="$POSTGRES_PASSWORD" test
+
       - name: Show service logs
         if: failure()
         run: docker compose logs --no-color
+
       - name: Stop CI services
         if: always()
         run: docker compose down
