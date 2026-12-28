@@ -52,10 +52,13 @@ jobs:
 
       - name: Prepare access log samples
         run: |
-          install -d -m 0777 access-log-data/incoming access-log-data/archive
+          access_log_data_dir=$(mktemp -d "$RUNNER_TEMP/access-log-data.XXXXXX")
+          chmod 0755 "$access_log_data_dir"
+          install -d -m 0777 "$access_log_data_dir/incoming" "$access_log_data_dir/archive"
           cp access-log-worker/examples/access-partner-a.xml \
              access-log-worker/examples/access-partner-a-evt-1002.xml \
-             access-log-data/incoming/
+             "$access_log_data_dir/incoming/"
+          printf 'ACCESS_LOG_DATA_DIR=%s\n' "$access_log_data_dir" >> "$GITHUB_ENV"
 
       - name: Start full stack
         run: docker compose up --build --detach --wait --wait-timeout 360
@@ -65,8 +68,8 @@ jobs:
         run: |
           shopt -s nullglob
           for attempt in {1..45}; do
-            archived_1001=(access-log-data/archive/*-access-partner-a.xml)
-            archived_1002=(access-log-data/archive/*-access-partner-a-evt-1002.xml)
+            archived_1001=("$ACCESS_LOG_DATA_DIR"/archive/*-access-partner-a.xml)
+            archived_1002=("$ACCESS_LOG_DATA_DIR"/archive/*-access-partner-a-evt-1002.xml)
             if (( ${#archived_1001[@]} == 1 && ${#archived_1002[@]} == 1 )); then
               break
             fi
@@ -74,14 +77,16 @@ jobs:
           done
 
           if (( ${#archived_1001[@]} != 1 || ${#archived_1002[@]} != 1 )); then
-            echo "Expected both XML files in access-log-data/archive."
+            printf 'Expected one archive per sample. Found %s for evt-1001 and %s for evt-1002.\n' \
+              "${#archived_1001[@]}" "${#archived_1002[@]}"
+            ls -l "$ACCESS_LOG_DATA_DIR/incoming" "$ACCESS_LOG_DATA_DIR/archive"
             exit 1
           fi
 
           cmp access-log-worker/examples/access-partner-a.xml "${archived_1001[0]}"
           cmp access-log-worker/examples/access-partner-a-evt-1002.xml "${archived_1002[0]}"
-          test ! -e access-log-data/incoming/access-partner-a.xml
-          test ! -e access-log-data/incoming/access-partner-a-evt-1002.xml
+          test ! -e "$ACCESS_LOG_DATA_DIR/incoming/access-partner-a.xml"
+          test ! -e "$ACCESS_LOG_DATA_DIR/incoming/access-partner-a-evt-1002.xml"
 
           rows=$(docker compose exec -T database \
             psql -X -U paperless -d paperless -At -v ON_ERROR_STOP=1 \
@@ -111,7 +116,7 @@ jobs:
           session = LibrarySession(api)
           with session.open(Request(api + "/documents")) as response:
               assert json.load(response) == []
-          with session.open(Request(api + "/documents", b'{"title":"CI document"}', {"Content-Type": "application/json"})) as response:
+          with session.open(Request(api + "/documents", b'{"title":"CI document"}', {"Content-Type":"application/json"})) as response:
               document_id = json.load(response)["id"]
           with session.open(Request(f"{api}/documents/{document_id}")) as response:
               document = json.load(response)
