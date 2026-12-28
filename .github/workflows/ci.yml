@@ -45,10 +45,51 @@ jobs:
       RUSTFS_SECRET_KEY: ci-password
       ELASTIC_PASSWORD: ci-only-elasticsearch-password
       KIBANA_PASSWORD: ci-only-kibana-service-password
+      ACCESS_LOG_CRON: "*/5 * * * * *"
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare access log samples
+        run: |
+          install -d -m 0777 access-log-data/incoming access-log-data/archive
+          cp access-log-worker/examples/access-partner-a.xml \
+             access-log-worker/examples/access-partner-b.xml access-log-data/incoming/
       - name: Start full stack
         run: docker compose up --build --detach --wait --wait-timeout 360
+      - name: Check access log import
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for attempt in {1..45}; do
+            archived_partner_a=(access-log-data/archive/*-access-partner-a.xml)
+            archived_partner_b=(access-log-data/archive/*-access-partner-b.xml)
+            if (( ${#archived_partner_a[@]} == 1 && ${#archived_partner_b[@]} == 1 )); then
+              break
+            fi
+            sleep 2
+          done
+
+          if (( ${#archived_partner_a[@]} != 1 || ${#archived_partner_b[@]} != 1 )); then
+            echo "Expected both XML files in access-log-data/archive."
+            exit 1
+          fi
+          cmp access-log-worker/examples/access-partner-a.xml "${archived_partner_a[0]}"
+          cmp access-log-worker/examples/access-partner-b.xml "${archived_partner_b[0]}"
+          test ! -e access-log-data/incoming/access-partner-a.xml
+          test ! -e access-log-data/incoming/access-partner-b.xml
+
+          rows=$(docker compose exec -T database \
+            psql -X -U paperless -d paperless -At -v ON_ERROR_STOP=1 \
+            -c "SELECT source, event_id, action
+                FROM access_import.access_logs
+                WHERE source IN ('partner-a', 'partner-b')
+                  AND event_id = 'evt-1001'
+                ORDER BY source;")
+
+          expected=$'partner-a|evt-1001|READ\npartner-b|evt-1001|DOWNLOAD'
+          if [[ "$rows" != "$expected" ]]; then
+            printf 'Unexpected access log rows:\n%s\n' "$rows"
+            exit 1
+          fi
       - name: Check frontend and database-backed health route
         run: |
           curl --fail --retry 5 --retry-delay 2 http://localhost:8088/ -o /tmp/paperless.html

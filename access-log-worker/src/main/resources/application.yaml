@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: access-log-worker
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/paperless}
+    username: ${DB_USER:paperless}
+    password: ${DB_PASSWORD}
+  flyway:
+    default-schema: access_import
+    create-schemas: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+access-log:
+  input-dir: "${ACCESS_LOG_INPUT_DIR:./access-log-data/incoming}"
+  archive-dir: "${ACCESS_LOG_ARCHIVE_DIR:./access-log-data/archive}"
+  filename-pattern: "${ACCESS_LOG_FILENAME_PATTERN:access-*.xml}"
+  cron: "${ACCESS_LOG_CRON:0 * * * * *}"
+  zone: "${ACCESS_LOG_ZONE:Europe/Vienna}"

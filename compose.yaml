@@ -8,6 +8,8 @@ services:
       POSTGRES_DB: paperless
       POSTGRES_USER: paperless
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -215,6 +217,26 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+    restart: unless-stopped
+
+  access-log-worker:
+    build: ./access-log-worker
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://database:5432/paperless
+      DB_USER: paperless
+      DB_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      ACCESS_LOG_INPUT_DIR: "${ACCESS_LOG_INPUT_DIR:-/data/access-logs/incoming}"
+      ACCESS_LOG_ARCHIVE_DIR: "${ACCESS_LOG_ARCHIVE_DIR:-/data/access-logs/archive}"
+      ACCESS_LOG_FILENAME_PATTERN: "${ACCESS_LOG_FILENAME_PATTERN:-access-*.xml}"
+      ACCESS_LOG_CRON: "${ACCESS_LOG_CRON:-0 0 1 * * *}"
+      ACCESS_LOG_ZONE: "${ACCESS_LOG_ZONE:-Europe/Vienna}"
+    volumes:
+      - type: bind
+        source: "${ACCESS_LOG_DATA_DIR:-./access-log-data}"
+        target: /data/access-logs
     restart: unless-stopped
 
   frontend:

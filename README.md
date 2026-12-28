@@ -36,7 +36,7 @@ The first build takes a while because it downloads the images and builds the Jav
 
 Passwords and keys come from your `.env`. `KIBANA_PASSWORD` is for the internal `kibana_system` account, not the Kibana website login. RustFS uses port 9000 for its S3 API.
 
-You can change the website, backend and Elastic ports with `WEB_PORT`, `API_PORT`, `ELASTICSEARCH_PORT`, `KIBANA_PORT` and `LOGSTASH_PORT`. PostgreSQL is only reachable inside Docker. Published service ports are bound to localhost. Elasticsearch uses HTTP with password authentication for this local setup.
+You can change the website, backend and Elastic ports with `WEB_PORT`, `API_PORT`, `ELASTICSEARCH_PORT`, `KIBANA_PORT` and `LOGSTASH_PORT`. PostgreSQL is available to local tools at `127.0.0.1:5433`. Published service ports are bound to localhost. Elasticsearch uses HTTP with password authentication for this local setup.
 
 Run `docker compose down` to stop the project. This keeps the stored data in Docker volumes. Keep `.env` out of Git. Changing `POSTGRES_PASSWORD` in the file does not change the password in an existing database volume.
 
@@ -173,6 +173,40 @@ The summary worker logs the start, result or failure category with the document 
 docker compose logs summary-worker
 ```
 
+## Access log import
+
+The `access-log-worker` looks for `access-*.xml` in `access-log-data/incoming/` at 01:00 Europe/Vienna time by default. It writes the events in each file to `access_import.access_logs` in one PostgreSQL transaction. After the commit, the worker moves the file to `access-log-data/archive/`.
+
+The [partner-a sample](access-log-worker/examples/access-partner-a.xml) and [partner-b sample](access-log-worker/examples/access-partner-b.xml) contain fictional access events. Both use event ID `evt-1001` to show that PostgreSQL identifies an event by the combination of source and event ID.
+
+### Test the import
+
+1. Follow the [local setup](#run-the-project) to prepare `.env`. For this test, set `ACCESS_LOG_CRON="0 * * * * *"` in `.env` so the worker runs at the start of every minute.
+2. With the default folder settings, run these PowerShell commands from the repository root to copy the samples and start the worker.
+
+   ```powershell
+   New-Item -ItemType Directory -Force -Path .\access-log-data\incoming, .\access-log-data\archive | Out-Null
+   Copy-Item -LiteralPath .\access-log-worker\examples\access-partner-a.xml, .\access-log-worker\examples\access-partner-b.xml -Destination .\access-log-data\incoming
+   docker compose up --build --detach --wait access-log-worker
+   ```
+
+3. Use `docker compose logs access-log-worker` to check that Spring Boot reports `Started AccessLogWorkerApplication`. After the next full minute, both files should appear in `access-log-data/archive/` with UUIDs prefixed to their names.
+4. Query PostgreSQL from the repository root.
+
+   ```powershell
+   docker compose exec -T database psql -U paperless -d paperless -c "SELECT source, event_id, occurred_at AT TIME ZONE 'UTC' AS occurred_at_utc, external_user_id, external_document_id, action FROM access_import.access_logs WHERE (source, event_id) IN (('partner-a', 'evt-1001'), ('partner-b', 'evt-1001')) ORDER BY source, event_id;"
+   ```
+
+   Expect two rows, one for each source.
+
+   | source | event_id | occurred_at_utc | external_user_id | external_document_id | action |
+   | --- | --- | --- | --- | --- | --- |
+   | partner-a | evt-1001 | 2026-12-16 14:23:00 | user-42 | doc-17 | READ |
+   | partner-b | evt-1001 | 2026-12-16 15:05:00 | user-84 | doc-32 | DOWNLOAD |
+
+5. To check duplicate handling, copy the same two samples into `incoming/` again. The next run archives both copies, and the query still returns two rows.
+6. Restore your previous `ACCESS_LOG_CRON` setting in `.env`, or remove the test setting to use the daily default. Run `docker compose up --detach access-log-worker` to apply the schedule.
+
 ## RustFS and ELK
 
 Compose starts RustFS, the worker, Elasticsearch, Logstash and Kibana alongside the database, RabbitMQ, backend and frontend. The backend and worker wait for RustFS readiness. The worker and Logstash wait for Elasticsearch, and Kibana waits for its account setup to finish.
@@ -191,9 +225,9 @@ The request filter logs HTTP requests. Services log their operations and rejecte
 
 ## Tests and checks
 
-Backend unit tests use JUnit and Mockito for service logic. HTTP integration tests run against H2 with RabbitMQ mocked. We check PostgreSQL, RabbitMQ, RustFS and Elasticsearch separately in the running Compose stack.
+Backend unit tests use JUnit and Mockito for service logic. HTTP tests that start the backend in the test process use H2 with RabbitMQ mocked. We check PostgreSQL, RabbitMQ, RustFS and Elasticsearch separately in the running Compose stack.
 
-The Docker builds run the Java tests. With JDK 25 and Maven installed, you can run `mvn verify` in `backend/`, `ocr-worker/` or `summary-worker/`. The backend also includes a Maven wrapper. Backend coverage is written to `backend/target/site/jacoco/index.html`.
+The backend, OCR worker and summary worker run Java tests during their Docker builds. With JDK 25 and Maven installed, you can run `mvn verify` in `backend/`, `ocr-worker/` or `summary-worker/`. The backend also includes a Maven wrapper. Backend coverage is written to `backend/target/site/jacoco/index.html`.
 
 The OCR tests cover a two-page image-only PDF, message validation, Elasticsearch requests and deletion/indexing races. The summary worker tests cover blank OCR text and API failures. [GitHub CI](.github/workflows/ci.yml) runs the backend tests and checks the Compose stack.
 
@@ -209,6 +243,19 @@ Use a disposable test stack. These scripts create test data and read failed mess
 The checks support `RABBITMQ_MANAGEMENT_URL`, `ELASTICSEARCH_URL`, `ELASTICSEARCH_INDEX`, `KIBANA_URL` and `LOGSTASH_URL` for other addresses. They also accept `ELASTICSEARCH_PASSWORD` in place of `ELASTIC_PASSWORD`. The worker checks use the configured queue names. The Elasticsearch checks wait through temporary 404/503 responses while the first index shards start, then fail if the data does not appear in time.
 
 For a quick check, open a project and upload a PDF containing “Hello World”. When it shows **Ready**, search for `Helo` and open the result. Click **Regenerate** to request a fresh document summary. Back on the project page, click **Generate** to summarise the PDFs filed there.
+
+### PDF upload and summary integration test
+
+`DocumentSummaryIT` registers a fresh test account and signs in through the REST API. It uploads a sample PDF to that account, waits for it to appear in full-text search, and checks that the saved summary is available under the same document ID.
+
+Use JDK 25 and a running Paperless test instance with working OCR, full-text search, and summary generation. If the summary worker uses OpenAI, configure its API key and model access as part of the test instance setup.
+
+Run these commands from the repository root in PowerShell. Set `paperless.api-url` to the base URL of your test instance if it uses a different address.
+
+```powershell
+Set-Location backend
+.\mvnw.cmd "-Dtest=DocumentSummaryIT" "-Dpaperless.api-url=http://localhost:8081" test
+```
 
 ## Code and references
 

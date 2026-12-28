@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<accessLog source="partner-a">
+    <entry id="evt-1001">
+        <timestamp>2026-12-16T14:23:00Z</timestamp>
+        <userId>user-42</userId>
+        <documentId>doc-17</documentId>
+        <action>READ</action>
+    </entry>
+</accessLog>
